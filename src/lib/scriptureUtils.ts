@@ -1,5 +1,7 @@
-/**
- * Scripture reference splitter and normaliser.
+import { resolveBook, type BibleBook } from "@/lib/bibleData";
+
+/*
+ * Scripture reference splitter and parser.
  *
  * Handles: "John 16:13; 1 Cor. 2:14"  → ["John 16:13", "1 Cor. 2:14"]
  *          "1 Thess. 4:15, 16; 1 Cor. 15:51-54; Acts 13:36"
@@ -53,7 +55,7 @@ export function splitReferences(raw: string): string[] {
 }
 
 /**
- * Common abbreviation → full book name mapping for bible-api.com
+ * Common abbreviation → full book name mapping
  */
 const ABBREV_MAP: Record<string, string> = {
   "gen": "Genesis", "exod": "Exodus", "lev": "Leviticus", "num": "Numbers",
@@ -85,33 +87,43 @@ const ABBREV_MAP: Record<string, string> = {
   "rev": "Revelation",
 };
 
+/** "1 Cor. 2:14" → "1 Corinthians 2:14", "Matt.24:12" → "Matthew 24:12" */
+function expandAbbreviation(ref: string): string {
+  const m = ref.trim().match(/^(.+?)\s*(\d+.*)$/);
+  if (!m) return ref.trim();
+  const book = m[1].trim().replace(/\.$/, "");
+  const key = book.toLowerCase();
+  const full = ABBREV_MAP[key] ?? Object.entries(ABBREV_MAP).find(([k]) => k.startsWith(key))?.[1];
+  return `${full ?? book} ${m[2]}`;
+}
+
+export interface ParsedReference {
+  book: BibleBook;
+  chapter: number;
+  /** Inclusive verse ranges; empty means the whole chapter. */
+  ranges: [number, number][];
+}
+
 /**
- * Normalise a single reference for the API.
- * "1 Cor. 2:14" → "1 Corinthians 2:14"
- * "Matt.24:12"  → "Matthew 24:12"
+ * Parse "John 3:16", "1 Cor. 6:19, 20", "Romans 8", "Jude 14, 15" or
+ * "Yohane 3:16". Returns null for anything that isn't a passage.
  */
-export function normaliseReference(ref: string): string {
-  let s = ref.trim();
+export function parseReference(raw: string): ParsedReference | null {
+  const ref = expandAbbreviation(raw.replace(/\(.*?\)/g, "")); // "Romans 5:18 (first part)"
+  const m = ref.match(/^(.*?\p{L}.*?)\s+(\d+)\s*(:\s*)?([\d\s,:–-]*)$/u);
+  const book = m && resolveBook(m[1]);
+  if (!m || !book) return null;
 
-  // Fix missing space after period: "Matt.24" → "Matt. 24"
-  s = s.replace(/\.(\d)/, ". $1");
-
-  // Extract the book part (everything before the first digit that looks like chapter)
-  const m = s.match(/^(.+?)\s*(\d+.*)$/);
-  if (!m) return s;
-
-  let bookPart = m[1].trim().replace(/\.$/, "").toLowerCase();
-  const versePart = m[2];
-
-  // Try exact match first, then prefix match
-  const resolved =
-    ABBREV_MAP[bookPart] ??
-    Object.entries(ABBREV_MAP).find(([k]) => k.startsWith(bookPart))?.[1];
-
-  if (resolved) {
-    return `${resolved} ${versePart}`;
+  let chapter = Number(m[2]);
+  let verses = m[4].split(/,\s*\d+\s*:/)[0]; // "14:15, 21, 15:10": stop at the next chapter
+  if (!m[3]) {
+    if (book.chapters === 1 && (chapter > 1 || verses)) {
+      verses = m[2] + m[4]; // one-chapter books are cited by verse alone
+      chapter = 1;
+    } else if (verses.trim()) return null;
   }
-
-  // Return original with cleaned-up formatting
-  return `${m[1].trim()} ${versePart}`;
+  if (chapter < 1 || chapter > book.chapters) return null;
+  const ranges = [...verses.matchAll(/(\d+)(?:\s*[-–]\s*(\d+))?/g)]
+    .map((r): [number, number] => [Number(r[1]), Number(r[2] ?? r[1])]);
+  return { book, chapter, ranges };
 }

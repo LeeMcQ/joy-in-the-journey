@@ -1,7 +1,3 @@
-/* ================================================================== */
-/*  Bible canon metadata                                              */
-/* ================================================================== */
-
 export interface BibleBook {
   name: string;
   abbrev: string;
@@ -83,69 +79,18 @@ export const BIBLE_BOOKS: BibleBook[] = [
 export const OT_BOOKS = BIBLE_BOOKS.filter((b) => b.testament === "OT");
 export const NT_BOOKS = BIBLE_BOOKS.filter((b) => b.testament === "NT");
 
-/** Find a book by name, abbreviation, or common alias */
-export function findBook(query: string): BibleBook | undefined {
-  const q = query.trim().toLowerCase().replace(/\.$/, "");
-  return BIBLE_BOOKS.find(
-    (b) =>
-      b.name.toLowerCase() === q ||
-      b.abbrev.toLowerCase() === q ||
-      b.name.toLowerCase().startsWith(q),
-  );
+/** Find a book by its English, Afrikaans or isiXhosa name, or its abbreviation. */
+export function resolveBook(name: string): BibleBook | undefined {
+  const q = name.trim().toLowerCase().replace(/\.$/, "");
+  if (!q) return undefined;
+  const localised = LOCALISED_TO_ENG[q] ?? (q.length > 2 && Object.entries(LOCALISED_TO_ENG).find(([k]) => k.startsWith(q))?.[1]);
+  const english = (BIBLE_BOOKS.some((b) => b.abbrev.toLowerCase() === q) ? q : localised || q).toLowerCase();
+  return BIBLE_BOOKS.find((b) => b.name.toLowerCase() === english || b.abbrev.toLowerCase() === english)
+    ?? BIBLE_BOOKS.find((b) => b.name.toLowerCase().startsWith(english));
 }
 
-/* ================================================================== */
-/*  Reference parser — turns "John 3:16" into structured data         */
-/* ================================================================== */
-
-export interface ParsedRef {
-  book: string;
-  chapter: number;
-  verseStart?: number;
-  verseEnd?: number;
-}
-
-/**
- * Parse a raw reference string like "John 3:16-18" or "1 Cor. 2:14"
- * into structured parts. Handles the most common formats.
- */
-export function parseReference(raw: string): ParsedRef | null {
-  // Trim and normalise
-  const s = raw.trim().replace(/\s+/g, " ");
-
-  // Match: "Book Chapter:VerseStart-VerseEnd" or "Book Chapter:Verse" or "Book Chapter"
-  const m = s.match(
-    /^(\d?\s*\p{L}[\p{L}\p{M} .'’-]+?)\s+(\d+)(?::(\d+)(?:\s*[-–]\s*(\d+))?)?$/u,
-  );
-  if (!m) return null;
-
-  const bookRaw = m[1].trim();
-  const chapter = parseInt(m[2], 10);
-  const verseStart = m[3] ? parseInt(m[3], 10) : undefined;
-  const verseEnd = m[4] ? parseInt(m[4], 10) : undefined;
-
-  // Resolve book name
-  const book = findBook(bookRaw);
-  if (!book) return { book: bookRaw, chapter, verseStart, verseEnd };
-
-  return { book: book.name, chapter, verseStart, verseEnd };
-}
-
-/** Build an API-friendly query string from a ParsedRef */
-export function refToQuery(ref: ParsedRef): string {
-  let q = `${ref.book} ${ref.chapter}`;
-  if (ref.verseStart != null) {
-    q += `:${ref.verseStart}`;
-    if (ref.verseEnd != null) q += `-${ref.verseEnd}`;
-  }
-  return q;
-}
-
-/* ================================================================== */
-/*  Afrikaans book name translations (OAV 1933/53)                    */
-/* ================================================================== */
-
-export const AFR_BOOK_NAMES: Record<string, string> = {
+/** Book names in the Ou Afrikaanse Vertaling (1933/53). */
+const AFR_BOOK_NAMES: Record<string, string> = {
   // Ou Testament
   "Genesis": "Genesis",
   "Exodus": "Eksodus",
@@ -216,19 +161,12 @@ export const AFR_BOOK_NAMES: Record<string, string> = {
   "Revelation": "Openbaring",
 };
 
-/** Return the display name for a book in the given translation language */
-/* helpers updated below with XHO support */
-
-
-/* ================================================================== */
-/*  Xhosa (XHO75) book name translations                             */
-/*  Taken from the table of contents of IZIBHALO EZINGCWELE (1975,   */
-/*  Bible Society of South Africa). Numbered books use a leading     */
-/*  numeral ("1 USamuweli") instead of the printed roman suffix       */
-/*  ("USamuweli I") so they sort/scan like the other translations.   */
-/* ================================================================== */
-
-export const XHO_BOOK_NAMES: Record<string, string> = {
+/**
+ * Book names from the table of contents of IZIBHALO EZINGCWELE (1975, Bible
+ * Society of South Africa). Numbered books use a leading numeral
+ * ("1 USamuweli") instead of the printed roman suffix ("USamuweli I").
+ */
+const XHO_BOOK_NAMES: Record<string, string> = {
   // Testamente Endala
   "Genesis": "IGenesis", "Exodus": "IEksodus", "Leviticus": "ILevitikus",
   "Numbers": "INumeri", "Deuteronomy": "IDuteronomi", "Joshua": "UYoshuwa",
@@ -318,7 +256,7 @@ export function getChaptersLabel(translation: string): string {
   return "chapters";
 }
 
-export const LOCALISED_TO_ENG: Record<string, string> = {
+const LOCALISED_TO_ENG: Record<string, string> = {
   ...Object.fromEntries(Object.entries(AFR_BOOK_NAMES).map(([en, af]) => [af.toLowerCase(), en])),
   ...XHO_BOOK_ALIASES,
   ...Object.fromEntries(Object.entries(XHO_BOOK_NAMES).map(([en, xh]) => [xh.toLowerCase(), en])),

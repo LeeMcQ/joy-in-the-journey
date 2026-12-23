@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { countQuestions } from "@/lib/utils";
 import type {
   Study,
   StudyProgress,
@@ -11,14 +12,11 @@ import type {
   StudyPace,
   FontFamily,
 } from "@/data/types";
-import studiesData from "@/data/studies.json";
 
-/* ------------------------------------------------------------------ */
-/*  State shape                                                       */
-/* ------------------------------------------------------------------ */
+/* State shape */
 
-/** A verse saved from the scripture popup ("Save" button). */
-export interface SavedVerse {
+/** A verse saved from the scripture popup. */
+interface SavedVerse {
   id: string;
   reference: string;
   text: string;
@@ -41,11 +39,8 @@ interface AppStore {
   // Study progress
   startStudy: (studyId: number) => void;
   completeStudy: (studyId: number) => void;
-  uncompleteStudy: (studyId: number) => void;
   answerQuestion: (studyId: number, questionNum: number, answer: string) => void;
-  clearAnswer: (studyId: number, questionNum: number) => void;
   toggleBookmark: (studyId: number) => void;
-  setStudyNotes: (studyId: number, notes: string) => void;
 
   // Highlights
   addHighlight: (studyId: number, text: string, color: HighlightColor, context: HighlightContext) => void;
@@ -57,8 +52,6 @@ interface AppStore {
   setFontSize: (size: number) => void;
   setFontFamily: (family: FontFamily) => void;
   setTheme: (theme: AppSettings["theme"]) => void;
-  setBibleVersion: (version: string) => void;
-  setCurrentStudy: (id: number | null) => void;
   setBibleBookmark: (book: string, chapter: number, translation: string) => void;
 
   // Study plan
@@ -70,14 +63,9 @@ interface AppStore {
   // Derived
   getProgress: (studyId: number) => StudyProgress;
   getCompletionPercent: (studyId: number) => number;
-  overallPercent: () => number;
-  totalAnswered: () => number;
-  totalHighlights: () => number;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Defaults                                                          */
-/* ------------------------------------------------------------------ */
+/* Defaults */
 
 const defaultProgress = (studyId: number): StudyProgress => ({
   studyId, started: false, completed: false,
@@ -92,12 +80,7 @@ const defaultPlan: StudyPlan = {
   reminderTime: "06:00",
 };
 
-/* ------------------------------------------------------------------ */
-/*  Helpers                                                           */
-/* ------------------------------------------------------------------ */
-
-const questionCount = (study: Study): number =>
-  study.elements.filter((e) => e.kind === "question").length;
+/* Helpers */
 
 let _idCounter = 0;
 function uid(): string { return `hl_${Date.now()}_${++_idCounter}`; }
@@ -118,17 +101,14 @@ function studyForDay(dayIndex: number, totalDays: number): number {
   return Math.min(28, Math.floor(dayIndex / daysPerStudy) + 1);
 }
 
-/* ------------------------------------------------------------------ */
-/*  IDB storage                                                       */
-/* ------------------------------------------------------------------ */
+/* IDB storage */
 
 function createIDBStorage() {
   const DB_NAME = "joy-journey-db";
   const STORE_NAME = "kv";
   const DB_VERSION = 1;
 
-  // Reuse one connection (a new one per read/write was opened and never
-  // closed) and close it on versionchange so "Reset Everything" can delete it.
+  // Close on versionchange so "Reset everything" can delete the database.
   let dbPromise: Promise<IDBDatabase> | null = null;
 
   function openDB(): Promise<IDBDatabase> {
@@ -187,14 +167,12 @@ function createIDBStorage() {
   }));
 }
 
-/* ------------------------------------------------------------------ */
-/*  Store                                                             */
-/* ------------------------------------------------------------------ */
+/* Store */
 
 export const useAppStore = create<AppStore>()(
   persist(
     (set, get) => ({
-      studies: studiesData.studies as Study[],
+      studies: [], // filled by loadStudies()
       progress: {},
       settings: {
         fontSize: 16,
@@ -208,7 +186,7 @@ export const useAppStore = create<AppStore>()(
       bibleBookmark: null,
       savedVerses: [],
 
-      /* ── Saved verses ──────────────────────────────── */
+      /* Saved verses */
 
       addSavedVerse: (v) => set((s) => {
         const dup = s.savedVerses.some((x) => x.reference === v.reference && x.translation === v.translation);
@@ -217,7 +195,7 @@ export const useAppStore = create<AppStore>()(
       }),
       removeSavedVerse: (id) => set((s) => ({ savedVerses: s.savedVerses.filter((x) => x.id !== id) })),
 
-      /* ── Progress ──────────────────────────────────── */
+      /* Progress */
 
       startStudy: (studyId) => set((s) => ({
         progress: { ...s.progress, [studyId]: {
@@ -234,11 +212,6 @@ export const useAppStore = create<AppStore>()(
         }},
       })),
 
-      uncompleteStudy: (studyId) => set((s) => {
-        const prev = s.progress[studyId] ?? defaultProgress(studyId);
-        return { progress: { ...s.progress, [studyId]: { ...prev, completed: false, completedAt: undefined } } };
-      }),
-
       answerQuestion: (studyId, questionNum, answer) => set((s) => {
         const prev = s.progress[studyId] ?? defaultProgress(studyId);
         return { progress: { ...s.progress, [studyId]: {
@@ -248,23 +221,12 @@ export const useAppStore = create<AppStore>()(
         }}};
       }),
 
-      clearAnswer: (studyId, questionNum) => set((s) => {
-        const prev = s.progress[studyId] ?? defaultProgress(studyId);
-        const { [questionNum]: _, ...rest } = prev.answeredQuestions;
-        return { progress: { ...s.progress, [studyId]: { ...prev, answeredQuestions: rest } } };
-      }),
-
       toggleBookmark: (studyId) => set((s) => {
         const prev = s.progress[studyId] ?? defaultProgress(studyId);
         return { progress: { ...s.progress, [studyId]: { ...prev, bookmarked: !prev.bookmarked } } };
       }),
 
-      setStudyNotes: (studyId, notes) => set((s) => {
-        const prev = s.progress[studyId] ?? defaultProgress(studyId);
-        return { progress: { ...s.progress, [studyId]: { ...prev, notes } } };
-      }),
-
-      /* ── Highlights ────────────────────────────────── */
+      /* Highlights */
 
       addHighlight: (studyId, text, color, context) => set((s) => {
         const prev = s.progress[studyId] ?? defaultProgress(studyId);
@@ -296,16 +258,14 @@ export const useAppStore = create<AppStore>()(
         return all.sort((a, b) => new Date(b.highlight.createdAt).getTime() - new Date(a.highlight.createdAt).getTime());
       },
 
-      /* ── Settings ──────────────────────────────────── */
+      /* Settings */
 
       setFontSize: (fontSize) => set((s) => ({ settings: { ...s.settings, fontSize: Math.max(12, Math.min(24, fontSize)) } })),
       setFontFamily: (fontFamily) => set((s) => ({ settings: { ...s.settings, fontFamily } })),
       setTheme: (theme) => set((s) => ({ settings: { ...s.settings, theme } })),
-      setBibleVersion: (bibleVersion) => set((s) => ({ settings: { ...s.settings, bibleVersion } })),
-      setCurrentStudy: (id) => set((s) => ({ settings: { ...s.settings, currentStudyId: id } })),
       setBibleBookmark: (book, chapter, translation) => set(() => ({ bibleBookmark: { book, chapter, translation } })),
 
-      /* ── Study plan ────────────────────────────────── */
+      /* Study plan */
 
       setupPlan: (pace, customDays) => set(() => ({
         studyPlan: {
@@ -345,27 +305,18 @@ export const useAppStore = create<AppStore>()(
         return Math.max(1, Math.floor((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
       },
 
-      /* ── Derived ───────────────────────────────────── */
+      /* Derived */
 
       getProgress: (studyId) => get().progress[studyId] ?? defaultProgress(studyId),
 
       getCompletionPercent: (studyId) => {
         const study = get().studies.find((s) => s.id === studyId);
         if (!study) return 0;
-        const total = questionCount(study);
+        const total = countQuestions(study);
         if (total === 0) return 0;
         const answered = Object.keys(get().progress[studyId]?.answeredQuestions ?? {}).length;
         return Math.round((answered / total) * 100);
       },
-
-      overallPercent: () => {
-        const { studies, progress } = get();
-        const completed = studies.filter((s) => progress[s.id]?.completed).length;
-        return Math.round((completed / studies.length) * 100);
-      },
-
-      totalAnswered: () => Object.values(get().progress).reduce((sum, p) => sum + Object.keys(p.answeredQuestions).length, 0),
-      totalHighlights: () => Object.values(get().progress).reduce((sum, p) => sum + (p.highlights?.length ?? 0), 0),
     }),
     {
       name: "joy-journey-storage",
@@ -406,3 +357,13 @@ export const useAppStore = create<AppStore>()(
     },
   ),
 );
+
+let loading: Promise<void> | null = null;
+
+/** Load the text of the 28 studies (about 55 KB) the first time it is needed. */
+export function loadStudies(): Promise<void> {
+  return (loading ??= import("@/data/studies.json").then(
+    (m) => { useAppStore.setState({ studies: m.default.studies as Study[] }); },
+    (err): void => { loading = null; throw err; },
+  ));
+}

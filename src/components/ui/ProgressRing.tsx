@@ -1,52 +1,16 @@
-import { cn } from "@/lib/utils";
+interface Props { percent: number; size: number; strokeWidth?: number; children?: React.ReactNode; }
 
-interface Props {
-  percent: number;
-  size?: number;
-  strokeWidth?: number;
-  className?: string;
-  children?: React.ReactNode;
-}
-
-export function ProgressRing({
-  percent,
-  size = 48,
-  strokeWidth = 4,
-  className,
-  children,
-}: Props) {
+export function ProgressRing({ percent, size, strokeWidth = 4, children }: Props) {
   const r = (size - strokeWidth) / 2;
-  const circ = 2 * Math.PI * r;
-  const offset = circ - (percent / 100) * circ;
-
+  const length = 2 * Math.PI * r;
+  const ring = { cx: size / 2, cy: size / 2, r, fill: "none", stroke: "currentColor", strokeWidth };
   return (
-    <div className={cn("relative inline-flex items-center justify-center", className)}>
-      <svg width={size} height={size} className="progress-ring">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          className="opacity-10"
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          strokeDasharray={circ}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-          className="text-gold-500 transition-all duration-500"
-        />
+    <div className="relative inline-flex shrink-0 items-center justify-center">
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
+        <circle {...ring} className="text-muted opacity-25" />
+        {percent > 0 && <circle {...ring} strokeDasharray={length} strokeDashoffset={length * (1 - percent / 100)} strokeLinecap="round" className="text-gold-500" />}
       </svg>
-      {children && (
-        <span className="absolute text-xs font-semibold">{children}</span>
-      )}
+      <span className="absolute font-semibold tabular-nums text-secondary">{children}</span>
     </div>
   );
 }

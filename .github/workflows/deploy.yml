@@ -25,9 +25,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Download Bible JSON files for offline support
-        run: npm run download-bibles
-
       - name: Build the app
         run: npm run build
         env:

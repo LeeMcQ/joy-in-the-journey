@@ -181,7 +181,7 @@ export const SERVER_OPTION = {
   modelLabel: "Shared server",
 };
 
-export function isProviderId(v: unknown): v is ProviderId {
+function isProviderId(v: unknown): v is ProviderId {
   return typeof v === "string" && Object.prototype.hasOwnProperty.call(PROVIDERS, v);
 }
 
@@ -347,7 +347,7 @@ function friendlyProviderError(id: ProviderId, status: number, msg: string): Pro
  * Normalise chat history for strict providers: drop empty turns, start with a
  * user turn, and merge consecutive turns from the same role.
  */
-export function normaliseMessages(messages: LLMMessage[]): LLMMessage[] {
+function normaliseMessages(messages: LLMMessage[]): LLMMessage[] {
   const out: LLMMessage[] = [];
   for (const m of messages) {
     const content = (m.content ?? "").trim();
@@ -364,7 +364,7 @@ export function normaliseMessages(messages: LLMMessage[]): LLMMessage[] {
 
 const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
 
-export async function callGemini(
+async function callGemini(
   key: string,
   messages: LLMMessage[],
   opts: CompleteOptions = {},
@@ -452,7 +452,7 @@ export async function callGemini(
 
 /* Anthropic — direct browser access header */
 
-export async function callAnthropic(
+async function callAnthropic(
   key: string,
   messages: LLMMessage[],
   opts: CompleteOptions = {},
@@ -500,7 +500,7 @@ function messageText(msg: any): string {
   return msg.reasoning_content || "";
 }
 
-export function providerEndpoint(
+function providerEndpoint(
   id: Exclude<ProviderId, "gemini" | "anthropic">,
 ): [url: string, model: string, extraHeaders: Record<string, string> | null] {
   if (id === "openai") return ["https://api.openai.com/v1/chat/completions", PROVIDERS.openai.model, null];
@@ -514,7 +514,7 @@ export function providerEndpoint(
   ];
 }
 
-export async function callOpenAICompat(
+async function callOpenAICompat(
   id: Exclude<ProviderId, "gemini" | "anthropic">,
   key: string,
   messages: LLMMessage[],

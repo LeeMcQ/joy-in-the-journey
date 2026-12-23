@@ -1,111 +1,60 @@
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, BookOpen, BookMarked, BookHeart, Sparkles, MoreHorizontal } from "lucide-react";
+import { Home, BookOpen, BookMarked, MessageCircle, MoreHorizontal, NotebookPen } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useTheme } from "@/components/ui/ThemeProvider";
-import { feedbackTabSwitch } from "@/lib/audio";
-import { GlobalAIChat } from "@/components/ui/GlobalAIChat";
+import { feedbackTap } from "@/lib/audio";
 import { OfflineBanner } from "@/components/ui/OfflineBanner";
 import { InstallBanner } from "@/components/ui/InstallBanner";
 
-const tabs = [
-  { path: "/home",     icon: Home,          label: "Home",    isAI: false },
-  { path: "/studies",  icon: BookOpen,       label: "Studies", isAI: false },
-  { path: "/bible",    icon: BookMarked,     label: "Bible",   isAI: false },
-  { path: "/notes",    icon: BookHeart,      label: "Journal", isAI: false },
-  { path: "__ai__",    icon: Sparkles,       label: "Ask AI",  isAI: true  },
-  { path: "/more",     icon: MoreHorizontal, label: "More",    isAI: false },
-] as const;
+const GlobalAIChat = lazy(() => import("@/components/ui/GlobalAIChat").then((m) => ({ default: m.GlobalAIChat })));
 
-// Increment session counter on each mount
-if (typeof window !== "undefined") {
-  const sessions = parseInt(localStorage.getItem("joy-sessions") ?? "0", 10);
-  localStorage.setItem("joy-sessions", String(sessions + 1));
-}
+const TABS = [
+  { path: "/home", icon: Home, label: "Home" },
+  { path: "/studies", icon: BookOpen, label: "Studies" },
+  { path: "/bible", icon: BookMarked, label: "Bible" },
+  { path: "/notes", icon: NotebookPen, label: "Journal" },
+  { path: null, icon: MessageCircle, label: "Ask AI" },
+  { path: "/more", icon: MoreHorizontal, label: "More" },
+];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const location  = useLocation();
-  const navigate  = useNavigate();
-  const { isDark } = useTheme();
-  const [showAIChat, setShowAIChat] = useState(false);
-  const [hideNav, setHideNav]       = useState(false);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatLoaded, setChatLoaded] = useState(false); // stays mounted so a reply can finish while hidden
+  const reading = pathname.startsWith("/study/"); // studies use the whole screen
 
-  // Hide nav on study reading pages (intentional — immersive reading)
-  useEffect(() => {
-    setHideNav(/^\/study\/\d+/.test(location.pathname));
-  }, [location.pathname]);
-
-  // Home is active on /home only (Bible-first redirect owns `/`)
-  const activeTab = tabs.find(
-    (t) => !t.isAI && (t.path === "/home"
-      ? location.pathname === "/home"
-      : location.pathname.startsWith(t.path))
-  );
+  const select = (path: string | null) => {
+    feedbackTap();
+    if (path === null) {
+      setChatLoaded(true);
+      setChatOpen((open) => !open);
+    } else {
+      setChatOpen(false);
+      navigate(path);
+    }
+  };
 
   return (
-    <div className="flex h-dvh flex-col bg-[rgb(var(--color-bg))]">
+    <div className="flex h-dvh flex-col bg-base">
       <OfflineBanner />
       <InstallBanner />
+      <main className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">{children}</main>
 
-      {/* Main content */}
-      <main className={cn("flex-1 overflow-y-auto scrollbar-hide", !hideNav && "pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))]")}>
-        {children}
-      </main>
-
-      {/* Bottom nav — safe-area only here (not also on body) */}
-      {!hideNav && (
-        <nav
-          aria-label="Main navigation"
-          className={cn(
-            "fixed bottom-0 left-0 right-0 z-30",
-            "border-t border-theme",
-            "bg-[rgb(var(--color-bg))]/95 backdrop-blur-xl",
-            "safe-bottom",
-          )}
-        >
-          <div className="mx-auto flex w-full max-w-4xl items-stretch px-0.5">
-            {tabs.map((tab) => {
-              const Icon    = tab.icon;
-              const isActive = tab.isAI ? showAIChat : tab.path === activeTab?.path;
+      {!reading && (
+        <nav aria-label="Main" className="shrink-0 border-t border-theme bg-base pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="mx-auto flex max-w-4xl">
+            {TABS.map(({ path, icon: Icon, label }) => {
+              const active = path === null ? chatOpen : !chatOpen && pathname.startsWith(path);
               return (
                 <button
-                  key={tab.path}
-                  aria-label={tab.label}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => {
-                    feedbackTabSwitch();
-                    if (tab.isAI) { setShowAIChat((v) => !v); return; }
-                    if (showAIChat) setShowAIChat(false);
-                    navigate(tab.path);
-                  }}
-                  className={cn(
-                    "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 transition-all",
-                    isActive
-                      ? "text-gold-500"
-                      : isDark
-                        ? "text-white/55"
-                        : "text-navy-500/80",
-                  )}
+                  key={label}
+                  onClick={() => select(path)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn("flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium", active ? "text-gold-accessible" : "text-muted")}
                 >
-                  <Icon
-                    size={20}
-                    strokeWidth={isActive ? 2.2 : 1.7}
-                    className={cn(
-                      "shrink-0 transition-all",
-                      isActive && tab.isAI && "text-gold-400 drop-shadow-[0_0_6px_rgba(212,160,23,0.5)]",
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "max-w-full truncate text-center text-[10px] font-semibold leading-tight tracking-wide",
-                      isActive ? "opacity-100" : "opacity-90",
-                    )}
-                  >
-                    {tab.label}
-                  </span>
-                  {isActive && !tab.isAI && (
-                    <span className="absolute bottom-0 left-1/2 h-0.5 w-6 -translate-x-1/2 rounded-full bg-gold-500" />
-                  )}
+                  <Icon size={20} strokeWidth={active ? 2.2 : 1.7} />
+                  <span className="max-w-full truncate">{label}</span>
                 </button>
               );
             })}
@@ -113,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
       )}
 
-      <GlobalAIChat open={showAIChat} onClose={() => setShowAIChat(false)} />
+      {chatLoaded && <Suspense><GlobalAIChat open={chatOpen} onClose={() => setChatOpen(false)} /></Suspense>}
     </div>
   );
 }

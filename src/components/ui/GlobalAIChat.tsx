@@ -1,8 +1,7 @@
-"use client";
-
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Sparkles, Send, Loader2, ChevronDown, Square, Settings2 } from "lucide-react";
+import { Send, Loader2, ChevronDown, Square, Settings2 } from "lucide-react";
+import { AIModeTabs } from "@/components/ui/AIModeTabs";
 import { MarkdownBlock } from "@/components/ui/MarkdownBlock";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
@@ -10,23 +9,17 @@ import {
   streamWithAI,
   buildMessages,
   getStoredMode,
-  storeMode,
   isAIReady,
   aiNotReadyReason,
   currentProviderLabel,
-  modeLabel,
-  AI_MODES,
   type ChatMessage,
   type AIMode,
-  type AIContext,
 } from "@/lib/aiProvider";
 import { useAIProvider } from "@/hooks/useAIProvider";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  /** Optional context so "Ask AI" from a study knows where the reader is. */
-  context?: AIContext;
 }
 
 const HISTORY_KEY = "joy-ai-chat-history";
@@ -46,14 +39,14 @@ function loadHistory(): ChatMessage[] {
   }
 }
 
-export function GlobalAIChat({ open, onClose, context }: Props) {
+export function GlobalAIChat({ open, onClose }: Props) {
   const bibleBookmark = useAppStore((s) => s.bibleBookmark);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>(loadHistory);
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<AIMode>(getStoredMode);
   // Live: re-renders when the provider or saved key changes in settings.
-  const { active: activeProvider, hasKey } = useAIProvider();
+  const { hasKey } = useAIProvider();
   const navigate = useNavigate();
   const openSettings = () => {
     onClose();
@@ -62,11 +55,6 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  const handleModeChange = (m: AIMode) => {
-    setMode(m);
-    storeMode(m);
-  };
 
   // Persist history across sessions (chat is no longer wiped on close).
   useEffect(() => {
@@ -113,7 +101,6 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
     const apiMessages = buildMessages({
       task: "chat",
       mode,
-      context,
       translation: bibleBookmark?.translation,
       history,
       userText: text,
@@ -178,7 +165,7 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
         className={cn(
           "relative z-10 mt-auto w-full max-w-lg mx-auto",
           "flex flex-col max-h-[85dvh]",
-          "rounded-t-3xl safe-bottom animate-slide-up",
+          "rounded-t-2xl pb-[env(safe-area-inset-bottom,0px)] animate-slide-up",
           "bg-elevated",
         )}
       >
@@ -186,14 +173,12 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
         <div className="border-b border-theme px-5 pt-3 pb-3">
           <div className="flex items-center justify-between">
             <div className="flex min-w-0 items-center gap-2">
-              <Sparkles size={16} className="shrink-0 text-gold-500" />
               <span className="shrink-0 text-sm font-semibold">Ask AI</span>
               <button
                 onClick={openSettings}
-                className="flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-2xs font-semibold text-muted active:opacity-70"
+                className="flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-xs font-semibold text-muted active:opacity-70"
                 aria-label={`AI provider: ${currentProviderLabel()}. Change in settings`}
                 title="Change AI provider"
-                data-provider={activeProvider}
               >
                 <span className="truncate">{currentProviderLabel()}</span>
                 <Settings2 size={12} className="shrink-0" />
@@ -203,7 +188,7 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
               {messages.length > 0 && (
                 <button
                   onClick={clearChat}
-                  className="rounded-lg px-2 py-1 text-2xs font-semibold text-muted active:opacity-70"
+                  className="rounded-lg px-2 py-1 text-xs font-semibold text-muted active:opacity-70"
                 >
                   Clear
                 </button>
@@ -213,34 +198,7 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
               </button>
             </div>
           </div>
-          {/* Full-width Normal / Deep / Explanatory segmented control */}
-          <div className="mt-3 flex w-full items-stretch rounded-xl bg-gold-500/8 p-1" role="tablist" aria-label="AI mode">
-            {AI_MODES.map((m) => (
-              <button
-                key={m}
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => handleModeChange(m)}
-                className={cn(
-                  "min-h-11 flex-1 rounded-lg px-2 text-[12px] font-bold uppercase tracking-wide transition-all",
-                  mode === m
-                    ? "bg-gold-500 text-navy-900 shadow-sm"
-                    : "text-gold-500/60 hover:text-gold-500/90",
-                )}
-              >
-                {modeLabel(m)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Mode subtitle */}
-        <div className="px-5 pt-2 text-2xs text-muted">
-          {mode === "explanatory"
-            ? "Explanatory — a cinematic YouTube-style scripture script."
-            : mode === "deep"
-              ? "Deep — a full, structured study answer."
-              : "Normal — a quick, focused answer."}
+          <AIModeTabs mode={mode} onChange={setMode} />
         </div>
 
         {!hasKey ? (
@@ -252,7 +210,7 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
               <Settings2 size={16} /> Open AI settings
             </button>
             <p className="mx-auto mt-3 max-w-[280px] text-[11px] text-muted">
-              Gemini has a free tier — no credit card needed. Your key stays on this device.
+              Gemini has a free tier. Your key stays on this device.
             </p>
           </div>
         ) : (
@@ -260,24 +218,16 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 scrollbar-hide">
           {messages.length === 0 && (
-            <div className="flex flex-col items-center gap-3 py-6 text-center">
-              <Sparkles size={28} className="text-gold-500/30" />
-              <p className="text-muted text-sm">
-                {mode === "explanatory"
-                  ? "Give a scripture or topic — it writes a YouTube script."
-                  : "Ask any Bible or faith question."}
+            <div className="flex flex-col gap-3 py-4">
+              <p className="text-sm text-muted">
+                {mode === "explanatory" ? "Give a passage or topic to get a video script." : "Ask a Bible or faith question."}
               </p>
-              <p className="text-muted text-xs max-w-[240px]">
-                {mode === "explanatory"
-                  ? "Cinematic hook, linguistic deep dive, pastoral application — long-form script."
-                  : "Grounded in Scripture and Adventist teaching, with verse references."}
-              </p>
-              <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <div className="flex flex-col items-start">
                 {STARTERS.map((s) => (
                   <button
                     key={s}
                     onClick={() => send(s)}
-                    className="rounded-full border border-gold-500/25 bg-gold-500/5 px-3 py-1.5 text-[12px] font-medium text-gold-500 active:scale-[0.97]"
+                    className="min-h-11 text-left text-sm font-medium text-gold-accessible"
                   >
                     {s}
                   </button>
@@ -298,10 +248,6 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
             >
               {msg.role === "assistant" ? (
                 <>
-                  <p className="text-2xs font-bold text-gold-500/60 mb-1">
-                    <Sparkles size={9} className="inline mr-1" />
-                    AI
-                  </p>
                   {msg.content ? (
                     <MarkdownBlock text={msg.content} />
                   ) : (
@@ -318,8 +264,8 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
         </div>
 
         {/* Trust line */}
-        <div className="px-5 pb-1 text-center text-[10px] text-muted">
-          AI can make mistakes — always weigh answers against Scripture and your church family.
+        <div className="px-5 pb-1 text-center text-xs text-muted">
+          AI can be wrong. Check it against Scripture.
         </div>
 
         {/* Input */}
@@ -331,13 +277,8 @@ export function GlobalAIChat({ open, onClose, context }: Props) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={
-                mode === "explanatory"
-                  ? "Scripture or topic for a script…"
-                  : mode === "deep"
-                    ? "Ask for a deep study…"
-                    : "Ask a Bible question…"
-              }
+              placeholder={mode === "explanatory" ? "Passage or topic" : "Your question"}
+              aria-label="Your question"
               className="input flex-1 !rounded-xl !py-2.5"
               disabled={loading}
             />

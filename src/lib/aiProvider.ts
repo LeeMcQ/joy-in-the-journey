@@ -54,30 +54,6 @@ export function aiNotReadyReason(): string | null {
   return hasValidStoredKey(active) ? null : missingKeyMessage(active);
 }
 
-/** @deprecated Prefer isAIReady. */
-export function hasDeepSeekKey(): boolean {
-  return isAIReady();
-}
-
-/** @deprecated No-op — keys are not stored in the browser. */
-export function getDeepSeekKey(): string | null {
-  return null;
-}
-
-/** @deprecated No-op — keys are not stored in the browser. */
-export function storeDeepSeekKey(_key: string): void {
-  try {
-    localStorage.removeItem("joy-deepseek-api-key");
-  } catch { /* ignore */ }
-}
-
-/** Clears any legacy key left in localStorage from older builds. */
-export function clearDeepSeekKey(): void {
-  try {
-    localStorage.removeItem("joy-deepseek-api-key");
-  } catch { /* ignore */ }
-}
-
 function proxyPath(mode: AIMode): string {
   if (mode === "deep") return "/deep";
   if (mode === "explanatory") return "/explanatory";
@@ -115,7 +91,7 @@ export interface ChatMessage {
 
 /* ── Unified prompt system ────────────────────────────────────────── */
 
-export const SYSTEM_PROMPT = `You are the Bible Study Companion — a warm, Christ-centred guide for the "Joy in the Journey" Seventh-day Adventist Bible study series, serving learners across Southern Africa and beyond.
+const SYSTEM_PROMPT = `You are the Bible Study Companion — a warm, Christ-centred guide for the "Joy in the Journey" Seventh-day Adventist Bible study series, serving learners across Southern Africa and beyond.
 
 VOICE — Pastoral, encouraging, clear. Write like a trusted Sabbath School teacher who loves both Scripture and the person in front of them. Plain modern English by default; you may use Afrikaans or isiXhosa words or verses when the learner does or when it helps understanding.
 
@@ -138,7 +114,7 @@ CARE & BOUNDARIES
 
 FORMAT — Short paragraphs and light Markdown (bold key terms, lists where helpful). Cite verses as "Book 1:1".`;
 
-export const EXPLANATORY_SYSTEM_PROMPT = `System Role: Act as an expert biblical scholar, ancient historian, and master storyteller. Your task is to write a YouTube video script that explains difficult, overlooked, or seemingly contradictory biblical passages.
+const EXPLANATORY_SYSTEM_PROMPT = `System Role: Act as an expert biblical scholar, ancient historian, and master storyteller. Your task is to write a YouTube video script that explains difficult, overlooked, or seemingly contradictory biblical passages.
 
 Tone & Voice: The tone must be calm, profoundly intellectual yet highly accessible, empathetic, and pastoral. Avoid all common Christian clichés, religious jargon, or overly emotional preaching. Speak with the quiet authority of a historian who has discovered a life-changing secret in the text. Ground all theology in physical, tactile realities (bread, ashes, wood, dirt, water).
 
@@ -150,7 +126,7 @@ Script Structure:
 5. The Pastoral Application: Pivot directly to the modern viewer's life. Address an unspoken burden, exhaustion, or pain (e.g., feeling like a failure in prayer, sitting by a sick child's bed). Use the theological insight to offer genuine relief and grace, not a new set of rules.
 6. The Cinematic Conclusion: Circle back to the opening imagery. Deliver a final, profound, paradigm-shifting thought that leaves the listener in awe of the text. End with a brief, gentle sign-off.`;
 
-export const MODE_DIRECTIVE: Record<AIMode, string> = {
+const MODE_DIRECTIVE: Record<AIMode, string> = {
   normal:
     'DEPTH: Concise. A focused, encouraging answer the learner can absorb in under a minute (~120–180 words). End with one bold **Key Takeaway** sentence.',
   deep:
@@ -159,29 +135,22 @@ export const MODE_DIRECTIVE: Record<AIMode, string> = {
     'DEPTH: Long-form YouTube scripture script. Follow EXPLANATORY_SYSTEM_PROMPT structure end-to-end; write a complete cinematic script.',
 };
 
-export const LANGUAGE_DIRECTIVE: Record<string, string> = {
+const LANGUAGE_DIRECTIVE: Record<string, string> = {
   afr: "LANGUAGE: Respond ENTIRELY in Afrikaans — every sentence, every heading, every label, and the Key Takeaway. Write natural, modern Afrikaans. Bible book names and verse quotations may stay in their Afrikaans form. Do not reply in English unless the learner explicitly asks you to.",
   xho: "LANGUAGE: Respond ENTIRELY in isiXhosa — every sentence, every heading, every label, and the Key Takeaway. Write natural, modern isiXhosa. Do not reply in English unless the learner explicitly asks you to.",
 };
 
 /** Map a Bible translation id (any case) to a language directive, if any. */
-export function languageDirectiveFor(translation?: string): string {
+function languageDirectiveFor(translation?: string): string {
   if (!translation) return "";
   return LANGUAGE_DIRECTIVE[translation.toLowerCase()] ?? "";
 }
 
-export type AITask = "chat" | "scripture" | "question";
+type AITask = "chat" | "scripture" | "question";
 
-export interface AIContext {
-  route?: string;
-  studyId?: number;
-  studyTitle?: string;
-}
-
-export interface BuildMessagesArgs {
+interface BuildMessagesArgs {
   task: AITask;
   mode: AIMode;
-  context?: AIContext;
   history?: ChatMessage[];
   /** Active Bible translation id (e.g. "afr", "xho") — steers the reply language. */
   translation?: string;
@@ -202,12 +171,7 @@ export interface BuildMessagesArgs {
 
 /** Assemble [system, ...history, user] for any AI surface. */
 export function buildMessages(args: BuildMessagesArgs): ChatMessage[] {
-  const { task, mode, context, history = [], userText = "", vars = {}, translation } = args;
-
-  const contextLine =
-    context?.studyTitle && task === "chat"
-      ? `\n\nThe learner is currently reading "${context.studyTitle}".`
-      : "";
+  const { task, mode, history = [], userText = "", vars = {}, translation } = args;
 
   const langLine = languageDirectiveFor(translation);
 
@@ -216,7 +180,7 @@ export function buildMessages(args: BuildMessagesArgs): ChatMessage[] {
     // Explanatory uses its own YouTube-script framework — do not prepend SDA SYSTEM_PROMPT.
     systemContent = EXPLANATORY_SYSTEM_PROMPT + (langLine ? `\n\n${langLine}` : "");
   } else {
-    systemContent = `${SYSTEM_PROMPT}\n\n${MODE_DIRECTIVE[mode]}${contextLine}${langLine ? `\n\n${langLine}` : ""}`;
+    systemContent = `${SYSTEM_PROMPT}\n\n${MODE_DIRECTIVE[mode]}${langLine ? `\n\n${langLine}` : ""}`;
   }
 
   const system: ChatMessage = {
@@ -283,8 +247,7 @@ function requireProxy(): string {
   if (!PROXY_URL) {
     throw new Error("AI proxy URL is not configured.");
   }
-  // Drop any legacy browser key so it cannot leak on older tabs.
-  clearDeepSeekKey();
+  localStorage.removeItem("joy-deepseek-api-key"); // saved by old versions
   return PROXY_URL;
 }
 
@@ -311,14 +274,13 @@ async function directComplete(
   provider: Exclude<ActiveProviderId, "server">,
   mode: AIMode,
   messages: ChatMessage[],
-  stream: boolean,
   signal?: AbortSignal,
 ): Promise<string> {
   if (!hasValidStoredKey(provider)) throw new Error(missingKeyMessage(provider));
   const { system, turns } = splitMessages(messages);
   return completeWithProvider(provider, turns, {
     system,
-    maxTokens: maxTokensFor(mode, stream),
+    maxTokens: maxTokensFor(mode, true),
     signal,
   });
 }
@@ -326,18 +288,6 @@ async function directComplete(
 /** Human label for the provider that will answer ("Gemini · gemini-3.8-flash"). */
 export function currentProviderLabel(): string {
   return activeProviderLabel();
-}
-
-/* ── Non-streaming chat ────────────────────────────────────────────── */
-
-export async function chatWithAI(
-  mode: AIMode,
-  messages: ChatMessage[],
-  signal?: AbortSignal,
-): Promise<string> {
-  const active = getActiveProvider();
-  if (active !== "server") return directComplete(active, mode, messages, false, signal);
-  return proxyChat(mode, messages, signal);
 }
 
 async function proxyChat(
@@ -392,7 +342,7 @@ export async function streamWithAI(
 ): Promise<void> {
   const active = getActiveProvider();
   if (active !== "server") {
-    const text = await directComplete(active, mode, messages, true, signal);
+    const text = await directComplete(active, mode, messages, signal);
     if (signal.aborted) return;
     onChunk(text);
     return;
@@ -420,11 +370,14 @@ export async function streamWithAI(
 
   const reader = res.body.getReader();
   const dec = new TextDecoder();
+  let rest = ""; // a line can be split across network chunks
 
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    for (const line of dec.decode(value).split("\n")) {
+    const lines = (rest + dec.decode(value, { stream: true })).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
       if (!line.startsWith("data: ") || line.includes("[DONE]")) continue;
       try {
         const json = JSON.parse(line.slice(6));
