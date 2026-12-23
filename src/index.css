@@ -2,642 +2,174 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Fonts are bundled, so text looks the same offline and nothing is fetched
+   from Google. Monospace loads only if someone chooses it. */
+@font-face { font-family: "DM Sans"; font-weight: 100 1000; font-display: swap; src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Lora"; font-weight: 400 700; font-display: swap; src: url("@fontsource-variable/lora/files/lora-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Playfair Display"; font-weight: 400 900; font-display: swap; src: url("@fontsource-variable/playfair-display/files/playfair-display-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Source Code Pro"; font-weight: 200 900; font-display: swap; src: url("@fontsource-variable/source-code-pro/files/source-code-pro-latin-wght-normal.woff2") format("woff2"); }
 
-/* ================================================================== */
-/*  CSS CUSTOM PROPERTIES — Theme tokens                              */
-/* ================================================================== */
-
-:root {
-  --gold-50: 254 249 236;
-  --gold-500: 212 160 23;
-  --gold-600: 181 136 19;
-
-  /* Global font (synced by ThemeProvider) */
-  --app-font-size: 16px;
-  --app-line-height: 1.7;
-  --app-font-family: "Lora", "EB Garamond", Georgia, serif;
-
-  --color-bg: 15 23 42;
-  --color-surface: 22 34 67;
-  --color-surface-elevated: 30 45 82;
-  --color-text-primary: 255 255 255;
-  --color-text-secondary: 168 178 204;
-  --color-text-muted: 106 117 151;
-  --color-border: 255 255 255 / 0.08;
-  --color-border-strong: 255 255 255 / 0.15;
-
-  --radius-card: 1rem;
-}
-
-/* ── DARK ────────────────────────────────────────────────────────── */
+/* Themes. The class is set on <html> before first paint by index.html. */
+:root,
 .theme-dark {
+  color-scheme: dark;
   --color-bg: 15 23 42;
   --color-surface: 22 34 67;
   --color-surface-elevated: 30 45 82;
   --color-text-primary: 255 255 255;
-  --color-text-secondary: 168 178 204;
-  --color-text-muted: 120 132 168;
-  --color-border: 255 255 255 / 0.08;
-  --color-border-strong: 255 255 255 / 0.15;
-  --color-gold-text: 212 160 23;
+  --color-text-secondary: 190 199 220;
+  --color-text-muted: 146 157 189;
+  --color-border: 255 255 255 / 0.1;
+  --color-border-strong: 255 255 255 / 0.2;
+  --color-gold-text: 224 176 48;
 }
 
-/* ── LIGHT ───────────────────────────────────────────────────────── */
 .theme-light {
+  color-scheme: light;
   --color-bg: 255 255 255;
   --color-surface: 245 246 250;
   --color-surface-elevated: 255 255 255;
   --color-text-primary: 15 23 42;
   --color-text-secondary: 51 65 94;
   --color-text-muted: 82 95 125;
-  --color-border: 15 23 42 / 0.08;
-  --color-border-strong: 15 23 42 / 0.15;
-  --color-gold-text: 140 106 15;
+  --color-border: 15 23 42 / 0.1;
+  --color-border-strong: 15 23 42 / 0.2;
+  --color-gold-text: 128 96 12;
 }
 
-/* ── SEPIA ───────────────────────────────────────────────────────── */
 .theme-sepia {
+  color-scheme: light;
   --color-bg: 245 240 230;
   --color-surface: 237 230 214;
   --color-surface-elevated: 245 240 230;
   --color-text-primary: 61 50 36;
   --color-text-secondary: 74 60 42;
-  --color-text-muted: 110 92 64;
-  --color-border: 61 50 36 / 0.1;
-  --color-border-strong: 61 50 36 / 0.18;
-  --color-gold-text: 140 106 15;
+  --color-text-muted: 104 86 58;
+  --color-border: 61 50 36 / 0.14;
+  --color-border-strong: 61 50 36 / 0.25;
+  --color-gold-text: 120 90 11;
 }
-
-/* ================================================================== */
-/*  BASE                                                              */
-/* ================================================================== */
 
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
-    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
     touch-action: manipulation;
   }
 
   body {
-    @apply min-h-screen;
-    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
-    font-size: 16px;
-    line-height: 1.5;
+    font-family: "DM Sans", system-ui, sans-serif;
     background-color: rgb(var(--color-bg));
     color: rgb(var(--color-text-primary));
-    /* Safe-area lives on fixed chrome (nav / sticky headers), not body — avoids double padding */
-    transition: background-color 0.3s ease, color 0.3s ease;
-  }
-
-  /* Reading font size/family scoped to study & bible content only */
-  .reading-content {
-    font-family: var(--app-font-family);
-    font-size: var(--app-font-size);
-    line-height: var(--app-line-height);
-  }
-
-  /* UI chrome keeps DM Sans at fixed sizes — nav, badges, buttons */
-  nav, .badge-gold, .btn-primary, .btn-secondary, .btn-ghost, .q-badge {
-    font-family: "DM Sans", system-ui, sans-serif;
-    font-size: revert;
-    line-height: revert;
-  }
-
-  /* Buttons use sans but inherit size from parent */
-  button, select {
-    font-family: "DM Sans", system-ui, sans-serif;
-  }
-
-  /* Inputs and textareas inherit the global font settings */
-  input, textarea {
-    font-family: inherit;
-    font-size: inherit;
-    line-height: inherit;
+    overflow-wrap: break-word;
   }
 
   h1, h2, h3 {
-    @apply font-display tracking-tight;
-    text-wrap: balance;
     color: rgb(var(--color-text-primary));
+    text-wrap: balance;
+    font-variant-numeric: lining-nums;
   }
 
-  /* Scripture text */
-  .scripture {
-    @apply font-scripture text-scripture leading-[1.75] tracking-[0.01em];
-    font-variant-ligatures: common-ligatures;
-    font-feature-settings: "onum" 1, "liga" 1;
-  }
+  ::selection { background-color: rgb(212 160 23 / 0.3); }
 
-  .scripture em,
-  .scripture i {
-    @apply italic;
-    color: rgb(var(--color-text-secondary));
-  }
-
-  .small-caps {
-    font-variant-caps: all-small-caps;
-    letter-spacing: 0.14em;
-    font-weight: 600;
-  }
-
-  ::selection {
-    background-color: rgba(212, 160, 23, 0.25);
-    color: inherit;
+  :focus-visible {
+    outline: 2px solid rgb(var(--color-gold-text));
+    outline-offset: 2px;
   }
 }
-
-/* ================================================================== */
-/*  COMPONENTS                                                        */
-/* ================================================================== */
 
 @layer components {
-
-  /* ── Cards ─────────────────────────────────────────── */
-
-  .card {
-    border-radius: var(--radius-card);
-    @apply p-4 transition-all duration-200;
+  /* Size and typeface chosen in settings; variables set by ThemeSync. */
+  .reading-content {
+    font-family: var(--app-font-family, "Lora", Georgia, serif);
+    font-size: var(--app-font-size, 16px);
+    line-height: var(--app-line-height, 1.7);
   }
 
-  .card-surface {
-    background-color: rgb(var(--color-surface));
-    border: 1px solid rgb(var(--color-border));
-    transition: background-color 0.3s ease, border-color 0.3s ease;
-  }
+  .section-label { @apply mb-2 text-sm font-semibold; color: rgb(var(--color-gold-text)); }
 
-  .card-elevated {
-    background-color: rgb(var(--color-surface-elevated));
-    border: 1px solid rgb(var(--color-border-strong));
-    @apply shadow-card;
-  }
+  .card { @apply rounded-2xl p-5; }
+  .card-surface { background-color: rgb(var(--color-surface)); }
+  .card-interactive { @apply transition-transform duration-150 active:scale-[0.98]; }
 
-  .card-gold {
-    background: linear-gradient(
-      135deg,
-      rgba(212, 160, 23, 0.08) 0%,
-      rgba(212, 160, 23, 0.02) 100%
-    );
-    border: 1px solid rgba(212, 160, 23, 0.15);
-  }
-
-  .card-interactive {
-    @apply cursor-pointer;
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-                box-shadow 0.2s ease;
-  }
-  .card-interactive:active {
-    transform: scale(0.98);
-  }
-  @media (hover: hover) {
-    .card-interactive:hover {
-      transform: translateY(-1px);
-      @apply shadow-card-lg;
-    }
-  }
-
-  /* ── Buttons ───────────────────────────────────────── */
-
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-2
-           rounded-xl px-6 py-3
-           font-sans font-semibold text-sm
-           transition-all duration-150 ease-spring;
-    background: linear-gradient(135deg, #D4A017, #E5BF2E);
-    color: #1E1604;
-    box-shadow: 0 1px 3px rgba(212, 160, 23, 0.3);
-  }
-  .btn-primary:active {
-    transform: scale(0.97);
-    box-shadow: 0 1px 2px rgba(212, 160, 23, 0.2);
-  }
-
-  .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2
-           rounded-xl px-6 py-3
-           font-sans font-medium text-sm
-           transition-all duration-150 ease-spring;
-    border: 1px solid rgba(212, 160, 23, 0.25);
-    color: #D4A017;
-  }
-  .btn-secondary:active {
-    transform: scale(0.97);
-    background: rgba(212, 160, 23, 0.05);
-  }
-
+  .btn-primary,
+  .btn-secondary,
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2
-           rounded-xl px-4 py-2
-           font-sans font-medium text-sm
-           transition-all duration-150;
-    color: rgb(var(--color-text-muted));
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-transform duration-150 active:scale-[0.97];
   }
-  .btn-ghost:active {
-    background: rgb(var(--color-surface));
-  }
-
-  /* ── Badge ─────────────────────────────────────────── */
-
-  .badge-gold {
-    @apply inline-flex items-center gap-1 rounded-full
-           px-2.5 py-0.5 text-2xs font-semibold uppercase tracking-caps;
-    background: rgba(212, 160, 23, 0.12);
-    color: #D4A017;
-  }
-
-  /* ── Dividers ──────────────────────────────────────── */
-
-  .divider {
-    border: none;
-    height: 1px;
-    background-color: rgb(var(--color-border));
-  }
-
-  .divider-gold {
-    border: none;
-    height: 2px;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgba(212, 160, 23, 0.3) 20%,
-      rgba(212, 160, 23, 0.3) 80%,
-      transparent
-    );
-  }
-
-  /* ── Progress ring ─────────────────────────────────── */
-
-  .progress-ring {
-    transform: rotate(-90deg);
-  }
-
-  /* ── Question badge ────────────────────────────────── */
-
-  .q-badge {
-    @apply flex h-8 w-8 shrink-0 items-center justify-center
-           rounded-full text-xs font-bold;
-    background: rgba(212, 160, 23, 0.12);
-    color: #D4A017;
-  }
-
-  /* ── Note / commentary ─────────────────────────────── */
+  .btn-primary { @apply bg-gold-500 text-gold-950; }
+  .btn-secondary { border: 1px solid rgb(var(--color-border-strong)); color: rgb(var(--color-text-primary)); }
+  .btn-ghost { color: rgb(var(--color-text-muted)); }
+  .icon-btn { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-lg active:opacity-60; }
 
   .note-block {
-    border-left: 3px solid rgba(212, 160, 23, 0.3);
-    @apply rounded-r-lg pl-4 py-2;
-    background: rgba(212, 160, 23, 0.03);
+    @apply py-1 pl-4;
+    border-left: 3px solid rgb(212 160 23 / 0.5);
   }
-
-  .note-block blockquote {
-    @apply font-scripture italic;
-    color: rgb(var(--color-text-secondary));
-  }
-
-  .note-block cite {
-    @apply block mt-1 text-xs font-sans not-italic;
-    color: rgb(var(--color-text-muted));
-  }
-
-  /* ── Inputs ────────────────────────────────────────── */
+  .note-block cite { @apply mt-1 block text-[13px] not-italic; color: rgb(var(--color-text-muted)); }
 
   .input {
-    @apply w-full rounded-xl border px-4 py-3
-           text-sm font-sans outline-none
-           transition-colors duration-200
-           placeholder:opacity-30;
+    @apply w-full rounded-xl border px-4 py-2.5 text-base outline-none;
     background-color: rgb(var(--color-surface));
-    border-color: rgb(var(--color-border));
+    border-color: rgb(var(--color-border-strong));
     color: rgb(var(--color-text-primary));
   }
-  .input:focus {
-    border-color: rgba(212, 160, 23, 0.4);
-    box-shadow: 0 0 0 3px rgba(212, 160, 23, 0.08);
-  }
+  .input::placeholder { color: rgb(var(--color-text-muted)); }
+  .input:focus { @apply border-gold-500; }
+  .textarea { @apply input resize-y leading-relaxed; }
 
-  .textarea {
-    @apply input resize-none;
-    min-height: 4.5rem;
+  /* Bottom sheet */
+  .sheet {
+    @apply absolute inset-x-0 bottom-0 mx-auto max-h-[88dvh] w-full max-w-2xl animate-slide-up overflow-y-auto rounded-t-2xl;
+    background-color: rgb(var(--color-bg));
+    border-top: 1px solid rgb(var(--color-border-strong));
   }
 }
 
-/* ================================================================== */
-/*  UTILITIES                                                         */
-/* ================================================================== */
-
 @layer utilities {
-  .safe-bottom {
-    padding-bottom: max(1rem, env(safe-area-inset-bottom));
-  }
-
-  .safe-top {
-    padding-top: max(0.5rem, env(safe-area-inset-top));
-  }
-
-  .scrollbar-hide {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-  .scrollbar-hide::-webkit-scrollbar {
-    display: none;
-  }
+  .scrollbar-hide { scrollbar-width: none; }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
 
   .text-primary { color: rgb(var(--color-text-primary)); }
   .text-secondary { color: rgb(var(--color-text-secondary)); }
   .text-muted { color: rgb(var(--color-text-muted)); }
-
   .text-gold-accessible { color: rgb(var(--color-gold-text)); }
 
-  .bg-surface { background-color: rgb(var(--color-surface)); transition: background-color 0.3s ease; }
-  .bg-elevated { background-color: rgb(var(--color-surface-elevated)); transition: background-color 0.3s ease; }
-  .bg-base { background-color: rgb(var(--color-bg)); transition: background-color 0.3s ease; }
+  .bg-base { background-color: rgb(var(--color-bg)); }
+  .bg-surface { background-color: rgb(var(--color-surface)); }
+  .bg-elevated { background-color: rgb(var(--color-surface-elevated)); }
   .border-theme { border-color: rgb(var(--color-border)); }
   .border-theme-strong { border-color: rgb(var(--color-border-strong)); }
-
-  .text-gold-gradient {
-    background: linear-gradient(135deg, #E5BF2E 0%, #D4A017 50%, #B58813 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  .noise::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    opacity: 0.025;
-    pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-repeat: repeat;
-    mix-blend-mode: overlay;
-  }
 }
 
-/* ================================================================== */
-/*  GOLD ARROW HEADER — matches PDF pennant                           */
-/* ================================================================== */
-
+/* The gold pennant from the printed study guides */
 .arrow-header {
-  --arrow-h: 52px;
-  --point-w: 32px;
-  position: relative;
+  --point: 28px;
+  min-height: 52px;
   display: flex;
-  align-items: center;
-  height: var(--arrow-h);
-  margin-right: var(--point-w);
+  background: #D4A017;
+  clip-path: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%);
 }
-
 .arrow-header__body {
-  position: relative;
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
-  height: 100%;
-  width: 100%;
-  padding: 0 1rem;
-  background: linear-gradient(
-    135deg,
-    #C8920F 0%,
-    #D4A017 30%,
-    #E5C44A 65%,
-    #F0D97A 100%
-  );
-  border-radius: 4px 0 0 4px;
+  gap: 0.75rem;
+  padding: 0.5rem calc(var(--point) + 0.5rem) 0.5rem 1rem;
 }
+.arrow-header__title,
+.arrow-header__number { font-family: "Playfair Display", Georgia, serif; font-weight: 700; font-variant-numeric: lining-nums; color: #1E1604; }
+.arrow-header__title { font-size: 1.0625rem; line-height: 1.25; }
+.arrow-header__number { font-size: 1.125rem; white-space: nowrap; }
+.arrow-header--sm { --point: 20px; min-height: 40px; }
+.arrow-header--sm .arrow-header__title { font-size: 0.9375rem; }
+.arrow-header--sm .arrow-header__number { font-size: 0.9375rem; }
 
-.arrow-header__body::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: calc(-1 * var(--point-w));
-  width: 0;
-  height: 0;
-  border-style: solid;
-  border-width: calc(var(--arrow-h) / 2) 0 calc(var(--arrow-h) / 2) var(--point-w);
-  border-color: transparent transparent transparent #F0D97A;
-}
-
-.arrow-header__title {
-  font-family: "Playfair Display", Georgia, serif;
-  font-variant-caps: all-small-caps;
-  letter-spacing: 0.14em;
-  font-weight: 700;
-  font-size: 0.9375rem;
-  line-height: 1;
-  color: #3B2D07;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: calc(100% - 3.5rem);
-}
-
-.arrow-header__number {
-  font-family: "Playfair Display", Georgia, serif;
-  font-weight: 800;
-  font-size: 1.125rem;
-  line-height: 1;
-  color: #3B2D07;
-  flex-shrink: 0;
-  padding-left: 0.75rem;
-}
-
-.arrow-header--sm {
-  --arrow-h: 40px;
-  --point-w: 24px;
-}
-.arrow-header--sm .arrow-header__title {
-  font-size: 0.75rem;
-}
-.arrow-header--sm .arrow-header__number {
-  font-size: 0.875rem;
-}
-
-/* ================================================================== */
-/*  SCROLLBAR                                                         */
-/* ================================================================== */
-
-@media (min-width: 768px) {
-  ::-webkit-scrollbar { width: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(212, 160, 23, 0.2);
-    border-radius: 3px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(212, 160, 23, 0.35);
-  }
-}
-
-/* ================================================================== */
-/*  RANGE SLIDER — gold themed                                        */
-/* ================================================================== */
-
-.range-gold {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 2px;
-  background: rgb(var(--color-surface));
-  outline: none;
-}
-
-.range-gold::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #D4A017;
-  cursor: pointer;
-  box-shadow: 0 0 8px rgba(212, 160, 23, 0.3);
-  transition: transform 0.15s ease;
-}
-
-.range-gold::-webkit-slider-thumb:active {
-  transform: scale(1.2);
-}
-
-.range-gold::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #D4A017;
-  cursor: pointer;
-  border: none;
-  box-shadow: 0 0 8px rgba(212, 160, 23, 0.3);
-}
-
-.range-gold::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: rgb(var(--color-surface));
-}
-
-/* Font mono for TW */
-.font-mono {
-  font-family: "Source Code Pro", ui-monospace, monospace;
-}
-
-/* ================================================================== */
-/*  FOCUS STATES — keyboard accessibility                             */
-/* ================================================================== */
-
-*:focus-visible {
-  outline: 2px solid rgba(212, 160, 23, 0.6);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
-  outline: 2px solid rgba(212, 160, 23, 0.6);
-  outline-offset: 2px;
-}
-
-/* Remove inner focus ring on inputs that already have border glow */
-.input:focus-visible,
-.textarea:focus-visible {
-  outline: none;
-}
-
-/* ================================================== */
-/*  ACCESSIBILITY: Minimum Touch Targets (44px)       */
-/* ================================================== */
-.scripture-link,
-.highlight-delete,
-.btn-ghost,
-.btn-primary,
-.btn-secondary,
-.btn-primary,
-.btn-secondary {
-  min-width: 44px !important;
-  min-height: 44px !important;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* ================================================== */
-/*  VISUAL POLISH (Senior Designer Recommendations)   */
-/* ================================================== */
-.btn-primary {
-  box-shadow: 0 4px 25px -4px rgb(212 160 23 / 0.4);
-}
-
-.scripture {
-  line-height: 1.85;
-  letter-spacing: -0.02em;
-}
-
-.card {
-  padding: 1.5rem; /* p-6 */
-}
-
-.highlight-active {
-  border-bottom: 3px solid #D4A017;
-  box-shadow: 0 0 8px rgba(212, 160, 23, 0.25) inset;
-}
-
-@media (max-width: 640px) {
-  h1 {
-    font-size: 1.75rem;
-  }
-}
-
-/* ProgressRing */
-.progress-ring circle {
-  stroke-width: 8;
-}
-
-/* ================================================== */
-/*  MOBILE LAYOUT FIXES (safe-area + scroll padding)  */
-/*  Bottom nav chrome lives in AppShell (safe-bottom). */
-/* ================================================== */
-.page-scroll-pb {
-  padding-bottom: max(env(safe-area-inset-bottom), 16px) !important;
-}
-
-/* Improve long study pages */
-.study-page, .bible-page, .more-page {
-  max-height: 100dvh;
-  overflow-y: auto;
-}
-/* ================================================================== */
-/*  REC 3 — Poetry book formatting                                    */
-/* ================================================================== */
-
-.bible-poetry p {
-  font-style: italic;
-  letter-spacing: 0.01em;
-  padding-left: 1rem;
-  line-height: 2.2;
-}
-.bible-poetry sup { font-style: normal; }
-
-/* ================================================================== */
-/*  REC 7 — Accessibility: reduced motion + touch targets             */
-/* ================================================================== */
+.range-gold { appearance: none; height: 4px; border-radius: 2px; background: rgb(var(--color-border-strong)); }
+.range-gold::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #D4A017; }
+.range-gold::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #D4A017; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-  .animate-slide-up, .animate-fade-in, .animate-scale-in {
-    animation: none !important;
-  }
-}
-
-.touch-target {
-  min-height: 44px;
-  min-width: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -50,12 +50,11 @@ export default defineConfig({
         "apple-touch-icon.png",
         "icons/icon-192.png",
         "icons/icon-512.png",
-        // Small bible assets only — do NOT precache multi-MB *.json into the SW install.
       ],
       manifest: {
         name: "Joy in the Journey",
         short_name: "Joy Journey",
-        description: "28 interactive Adventist Bible studies grounded in SDA theology",
+        description: "28 Adventist Bible studies with an offline Bible and journal",
         theme_color: "#0F172A",
         background_color: "#0F172A",
         display: "standalone",
@@ -82,60 +81,12 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        // Keep the install-time precache lean: skip the per-route HTML copies
-        // (navigateFallback serves index.html) and duplicate/unused icon files
-        // (~1.7 MB, incl. a 685 KB icons/favicon.svg nothing references).
-        globIgnores: [
-          "**/node_modules/**",
-          "404.html",
-          ...SPA_ROUTES.map((r) => `${r}.html`),
-          "icons/Icon-512.png",
-          "icons/web-app-manifest-*.png",
-          "icons/favicon.svg",
-        ],
+        globPatterns: ["**/*.{js,css,html,svg,woff2,wasm}"],
+        // Per-route HTML copies are served by navigateFallback, and Bible packs
+        // are cached by src/lib/bible.ts as they are read or downloaded.
+        globIgnores: ["404.html", ...SPA_ROUTES.map((r) => `${r}.html`)],
         navigateFallback: `${GITHUB_REPO_BASE}index.html`,
         navigateFallbackAllowlist: [/^\/(?!api\/).*/],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "google-fonts-style",
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "google-fonts-woff",
-              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/bible-api\.com\/.*/i,
-            handler: "StaleWhileRevalidate",
-            options: {
-              cacheName: "bible-api-cache",
-              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            // Match bible JSON on any origin (local preview, GitHub Pages, custom domain).
-            urlPattern: ({ url }) =>
-              url.pathname.includes("/bibles/") && url.pathname.endsWith(".json"),
-            handler: "CacheFirst",
-            options: {
-              cacheName: "bible-full-data",
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
       },
     }),
   ],
@@ -146,12 +97,5 @@ export default defineConfig({
 
   build: {
     target: "es2020",
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          "study-data": ["./src/data/studies.json"],
-        },
-      },
-    },
   },
 });

@@ -1,692 +1,242 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import {
-  Search, X, BookMarked, ChevronLeft, ChevronRight, ChevronDown,
-  Loader2, WifiOff, Download, CheckCircle2,
-} from "lucide-react";
-import { useTheme } from "@/components/ui/ThemeProvider";
-import { useOnlineStatus } from "@/hooks/useOnlineStatus";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Search, X } from "lucide-react";
 import { useStoreHydrated } from "@/hooks/useStoreHydrated";
-import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { BIBLE_BOOKS, OT_BOOKS, NT_BOOKS, parseReference, getBookDisplayName, getTestamentLabel, getChaptersLabel, LOCALISED_TO_ENG, type BibleBook } from "@/lib/bibleData";
-import { normaliseReference } from "@/lib/scriptureUtils";
-import {
-  getChapter, lookupReference, searchText,
-  downloadTranslation, getCachedChapterCount,
-  LOCAL_TRANSLATIONS, ONLINE_TRANSLATIONS, bibleGatewayUrl,
-  type TranslationId, type VerseResult, type LocalVerse, type DownloadProgress,
-} from "@/lib/localBible";
+import { cn } from "@/lib/utils";
+import { BIBLE_BOOKS, OT_BOOKS, NT_BOOKS, getBookDisplayName, getChaptersLabel, getTestamentLabel, type BibleBook } from "@/lib/bibleData";
+import { getChapter, searchText, TRANSLATIONS, type Passage, type SearchResult, type TranslationId, type Verse } from "@/lib/bible";
+import { parseReference } from "@/lib/scriptureUtils";
 import { BiblePopup } from "@/components/study/BiblePopup";
+import { BibleDownloads } from "@/components/ui/BibleDownloads";
 
-type ViewMode = "bookSelect" | "chapterSelect" | "reading" | "search" | "download";
+type View = "books" | "chapters" | "reading" | "search" | "download";
 
-/** Resolve an English or localised (AFR/XHO) book name to canon metadata. */
-function resolveBook(name: string): BibleBook | undefined {
-  const english = LOCALISED_TO_ENG[name.toLowerCase()] ?? name;
-  return BIBLE_BOOKS.find((b) => b.name.toLowerCase() === english.toLowerCase());
-}
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function BiblePage() {
-  const { isDark } = useTheme();
-  const isOnline = useOnlineStatus();
   const [searchParams, setSearchParams] = useSearchParams();
-  const bibleBookmark = useAppStore((s) => s.bibleBookmark);
-  const setBibleBookmark = useAppStore((s) => s.setBibleBookmark);
-  const bookmarkRestoredRef = useRef(false);
-  const deepLinkRef = useRef(searchParams.get("ref"));
+  const bookmark = useAppStore((s) => s.bibleBookmark);
+  const setBookmark = useAppStore((s) => s.setBibleBookmark);
   const hydrated = useStoreHydrated();
+  const restored = useRef(false);
 
-  const [view, setView] = useState<ViewMode>("bookSelect");
-  const [selectedBook, setSelectedBook] = useState<BibleBook | null>(null);
-  const [selectedChapter, setSelectedChapter] = useState(1);
+  const [view, setView] = useState<View>("books");
+  const [book, setBook] = useState<BibleBook | null>(null);
+  const [chapter, setChapter] = useState(1);
+  const [verse, setVerse] = useState<number | null>(null); // highlighted
   const [translation, setTranslation] = useState<TranslationId>("afr");
-
-  const [chapterData, setChapterData] = useState<VerseResult | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [passage, setPassage] = useState<Passage | null>(null);
   const [error, setError] = useState<string | null>(null);
-
+  const [attempt, setAttempt] = useState(0);
   const [popupRef, setPopupRef] = useState<string | null>(null);
-  const [highlightVerse, setHighlightVerse] = useState<number | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<VerseResult | null>(null);
+  const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<(SearchResult & { query: string }) | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Download state
-  const [dlProgress, setDlProgress] = useState<DownloadProgress | null>(null);
-  const [dlAbort, setDlAbort] = useState<AbortController | null>(null);
-  const [cachedCounts, setCachedCounts] = useState<Record<string, number>>({});
-  const [activeDownloadId, setActiveDownloadId] = useState<TranslationId | null>(null);
-
-  // Reload cached counts whenever a download completes or starts
-  const refreshCounts = useCallback(async () => {
-    const entries = await Promise.all(
-      LOCAL_TRANSLATIONS.map(async (t) => {
-        const count = await getCachedChapterCount(t.id);
-        return [t.id, count] as const;
-      })
-    );
-    setCachedCounts(Object.fromEntries(entries));
+  const read = useCallback((b: BibleBook, c: number, v: number | null = null) => {
+    setBook(b); setChapter(c); setVerse(v); setView("reading");
   }, []);
 
-  useEffect(() => {
-    refreshCounts();
-  }, [refreshCounts]);
+  /** Open a passage such as "John 3:16". False if the text isn't one. */
+  const openReference = useCallback((raw: string) => {
+    const ref = parseReference(raw);
+    if (ref) read(ref.book, ref.chapter, ref.ranges[0]?.[0] ?? null);
+    return !!ref;
+  }, [read]);
 
-  // Also refresh after a download finishes/errors
+  // Open ?ref= if given, otherwise where the reader left off. The bookmark
+  // comes from IndexedDB, so it isn't there on the first render.
   useEffect(() => {
-    if (dlProgress?.status === "done" || dlProgress?.status === "error") {
-      refreshCounts();
-    }
-  }, [dlProgress?.status, refreshCounts]);
-
-  // Restore last position (and translation) once the persisted store has
-  // rehydrated from IndexedDB — reading it on first render raced the async
-  // hydration and could silently drop the bookmark.
-  useEffect(() => {
-    if (!hydrated || bookmarkRestoredRef.current) return;
-    bookmarkRestoredRef.current = true;
-    if (!bibleBookmark) return;
-    const t = bibleBookmark.translation as TranslationId;
-    if (LOCAL_TRANSLATIONS.some((l) => l.id === t)) setTranslation(t);
-    if (deepLinkRef.current) return; // ?ref= decides the passage
-    const book = BIBLE_BOOKS.find((b) => b.name === bibleBookmark.book);
-    if (book) {
-      setSelectedBook(book);
-      setSelectedChapter(bibleBookmark.chapter);
-      setView("reading");
-    }
-  }, [hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Save position on change
-  useEffect(() => {
-    if (view === "reading" && selectedBook) {
-      setBibleBookmark(selectedBook.name, selectedChapter, translation);
-    }
-  }, [selectedBook, selectedChapter, translation, view, setBibleBookmark]);
-
-  // Deep-link: ?ref=John+3:16
-  useEffect(() => {
+    if (!hydrated || restored.current) return;
+    restored.current = true;
+    const saved = TRANSLATIONS.find((t) => t.id === bookmark?.translation);
+    if (saved) setTranslation(saved.id);
     const ref = searchParams.get("ref");
-    if (!ref) return;
-    const parsed = parseReference(normaliseReference(ref));
-    if (!parsed) return;
-    const book = resolveBook(parsed.book);
-    if (book) {
-      setSelectedBook(book);
-      setSelectedChapter(parsed.chapter);
-      setView("reading");
-      if (parsed.verseStart) setHighlightVerse(parsed.verseStart);
-    }
-    setSearchParams({}, { replace: true });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (ref) setSearchParams({}, { replace: true });
+    if (ref && openReference(ref)) return;
+    const last = BIBLE_BOOKS.find((b) => b.name === bookmark?.book);
+    if (last && bookmark) read(last, bookmark.chapter);
+  }, [hydrated, bookmark, searchParams, setSearchParams, openReference, read]);
 
-  // Fetch chapter
   useEffect(() => {
-    if (view !== "reading" || !selectedBook) return;
-    let cancelled = false;
-    setLoading(true);
+    if (view === "reading" && book) setBookmark(book.name, chapter, translation);
+  }, [view, book, chapter, translation, setBookmark]);
+
+  useEffect(() => {
+    if (view !== "reading" || !book) return;
+    let current = true;
     setError(null);
-    setChapterData(null);
+    setPassage(null);
+    getChapter(book.name, chapter, translation).then(
+      (p) => { if (current) setPassage(p); },
+      (err) => { if (current) setError(messageOf(err)); },
+    );
+    return () => { current = false; };
+  }, [view, book, chapter, translation, attempt]);
 
-    getChapter(selectedBook.name, selectedChapter, translation)
-      .then((data) => { if (!cancelled) { setChapterData(data); setLoading(false); } })
-      .catch((err) => { if (!cancelled) { setError(String((err as Error)?.message ?? err).replace(/^Error:\s*/i, "")); setLoading(false); } });
-
-    return () => { cancelled = true; };
-  }, [view, selectedBook, selectedChapter, translation]);
-
-  // Scroll a deep-linked / searched verse into view once the chapter renders
   useEffect(() => {
-    if (view !== "reading" || !chapterData || highlightVerse == null) return;
-    const el = document.getElementById(`verse-${highlightVerse}`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [view, chapterData, highlightVerse]);
+    if (passage && verse) document.getElementById(`verse-${verse}`)?.scrollIntoView({ block: "center" });
+  }, [passage, verse]);
 
-  // Search: a reference ("Yohane 3:16", "Romeine 8") jumps to the passage;
-  // anything else is a word search in the current translation.
-  const handleSearch = useCallback(async () => {
-    const q = searchQuery.trim();
-    if (!q) return;
-    const parsed = parseReference(normaliseReference(q));
-    if (parsed) {
-      const book = resolveBook(parsed.book);
-      if (book && parsed.chapter >= 1 && parsed.chapter <= book.chapters) {
-        setSelectedBook(book);
-        setSelectedChapter(parsed.chapter);
-        setHighlightVerse(parsed.verseStart ?? null);
-        setView("reading");
-        return;
-      }
-    }
+  const search = async () => {
+    const q = query.trim();
+    if (!q || openReference(q)) return;
     setSearching(true);
-    setSearchResults(null);
+    setResults(null);
     setSearchError(null);
-    try {
-      const ref = await lookupReference(normaliseReference(q), translation).catch(() => null);
-      if (ref && ref.verses.length) {
-        setSearchResults(ref);
-      } else {
-        const found = await searchText(q, translation, 100);
-        setSearchResults({
-          reference: `“${q}” · ${found.verses.length}${found.truncated ? "+" : ""} ${found.verses.length === 1 ? "verse" : "verses"}`,
-          translation,
-          verses: found.verses,
-          text: "",
-        });
-      }
-    } catch (err) {
-      setSearchResults(null);
-      setSearchError(String((err as Error)?.message ?? err).replace(/^Error:\s*/i, ""));
-    }
+    try { setResults({ query: q, ...(await searchText(q, translation)) }); }
+    catch (err) { setSearchError(messageOf(err)); }
     setSearching(false);
-  }, [searchQuery, translation]);
-
-  // Download handler — downloads one translation at a time
-  const startDownload = (tid: TranslationId) => {
-    if (dlAbort) return; // already downloading
-    const controller = new AbortController();
-    setDlAbort(controller);
-    setActiveDownloadId(tid);
-    setDlProgress({ total: 1189, done: 0, currentBook: "Starting…", status: "downloading" });
-
-    downloadTranslation(tid, setDlProgress, controller.signal)
-      .catch((err) => {
-        const msg = String((err as Error)?.message ?? err);
-        if (/cancelled|gekanselleer/i.test(msg)) {
-          setDlProgress(null); // user cancelled — not an error
-        } else {
-          setDlProgress((p) => ({
-            total: p?.total ?? 1189,
-            done: p?.done ?? 0,
-            currentBook: "",
-            status: "error",
-            error: msg.replace(/^Error:\s*/i, ""),
-          }));
-        }
-      })
-      .finally(() => {
-        setDlAbort(null);
-        setActiveDownloadId(null);
-        refreshCounts();
-      });
   };
 
-  const cancelDownload = () => {
-    dlAbort?.abort();
-    setDlAbort(null);
-    setActiveDownloadId(null);
-    setDlProgress(null);
-  };
-
-  const canPrev = selectedChapter > 1;
-  const canNext = selectedBook ? selectedChapter < selectedBook.chapters : false;
-
-  const goChapter = (d: number) => {
-    if (!selectedBook) return;
-    const n = selectedChapter + d;
-    if (n >= 1 && n <= selectedBook.chapters) { setSelectedChapter(n); setHighlightVerse(null); }
-  };
-
-  const handleVerseTap = (v: LocalVerse) => {
-    if (!selectedBook) return;
-    setPopupRef(`${selectedBook.name} ${v.chapter}:${v.verse}`);
-  };
-
-  // Cycle through all local translations including XHO
-  const cycleTranslation = () => {
-    const ids = LOCAL_TRANSLATIONS.map((x) => x.id);
-    setTranslation((t) => ids[(ids.indexOf(t) + 1) % ids.length]);
+  const bookName = (name: string) => getBookDisplayName(name, translation);
+  const back = view === "reading" ? "chapters" : view === "books" ? null : "books";
+  const nextTranslation = () => {
+    const i = TRANSLATIONS.findIndex((t) => t.id === translation);
+    setTranslation(TRANSLATIONS[(i + 1) % TRANSLATIONS.length].id);
+    setResults(null);
   };
 
   return (
-    <>
-      {/*
-       * Outer wrapper: no fixed height here — AppShell's <main> handles scroll.
-       * pb-4 gives breathing room at the bottom above the nav.
-       */}
-      <div className="flex flex-col gap-0 pb-4">
-
-        {/* ── Top bar ─────────────────────────────────────── */}
-        <div className={cn(
-          "sticky top-0 z-30 border-b border-theme px-5 pb-3 pt-safe",
-          "backdrop-blur-2xl bg-[rgb(var(--color-bg))]/90",
-        )}
-          style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 2rem)" }}
-        >
-          <div className="mx-auto w-full max-w-4xl md:px-3">
-          <div className="flex items-center justify-between gap-3">
-            {view === "reading" || view === "chapterSelect" ? (
-              <button
-                onClick={() => setView(view === "reading" ? "chapterSelect" : "bookSelect")}
-                className="flex items-center gap-1 py-1 text-sm font-medium text-gold-500 active:opacity-70"
-              >
-                <ChevronLeft size={18} />
-                {view === "reading" && selectedBook ? getBookDisplayName(selectedBook.name, translation) : "Books"}
-              </button>
-            ) : view === "download" ? (
-              <button
-                onClick={() => setView("bookSelect")}
-                className="flex items-center gap-1 py-1 text-sm font-medium text-gold-500 active:opacity-70"
-              >
-                <ChevronLeft size={18} /> Back
-              </button>
-            ) : (
-              <h1 className="font-display text-[22px] font-bold">Bible</h1>
-            )}
-
-            <div className="flex items-center gap-2">
-              {!isOnline && (
-                <div className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1">
-                  <WifiOff size={10} className="text-amber-500" />
-                  <span className="text-[9px] font-bold text-amber-500">Offline</span>
-                </div>
-              )}
-
-              {view !== "download" && (
-                <button
-                  onClick={() => setView("download")}
-                  className="rounded-lg p-2 active:opacity-70"
-                  aria-label="Download for offline"
-                >
-                  <Download size={17} className={isDark ? "text-white/30" : "text-muted"} />
-                </button>
-              )}
-
-              <button
-                onClick={cycleTranslation}
-                className="rounded-lg bg-gold-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-gold-500 active:opacity-70"
-                aria-label="Switch translation"
-              >
-                {translation.toUpperCase()}
-              </button>
-
-              {view !== "download" && (
-                <button
-                  onClick={() => setView(view === "search" ? "bookSelect" : "search")}
-                  className="rounded-lg p-2 active:opacity-70"
-                  aria-label={view === "search" ? "Close search" : "Search"}
-                >
-                  {view === "search"
-                    ? <X size={18} className="text-gold-500" />
-                    : <Search size={18} className={isDark ? "text-white/40" : "text-muted"} />}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Breadcrumb — only in reading view */}
-          {view === "reading" && selectedBook && (
-            <div className="mt-2 flex items-center gap-2 text-[11px]">
-              <button onClick={() => setView("bookSelect")} className="font-medium text-muted active:text-gold-500">Bible</button>
-              <ChevronRight size={10} className="opacity-40 text-muted" />
-              <button onClick={() => setView("chapterSelect")} className="font-medium text-muted active:text-gold-500">{getBookDisplayName(selectedBook.name, translation)}</button>
-              <ChevronRight size={10} className="opacity-40 text-muted" />
-              <span className="font-semibold text-gold-500">Ch. {selectedChapter}</span>
-            </div>
-          )}
-          </div>
-        </div>
-
-        {/* ── DOWNLOAD VIEW ──────────────────────────────── */}
-        {view === "download" && (
-          <div className="mx-auto w-full max-w-2xl flex flex-col gap-4 px-5 pt-5 md:px-8 md:pt-8">
-            <div>
-              <h2 className="font-display text-lg font-bold">Download for Offline</h2>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                Save Bible translations to your device. Chapters you've already read are cached automatically.
-                Downloading from local files is fast — no internet needed if already on the app.
-              </p>
-            </div>
-
-            {LOCAL_TRANSLATIONS.map((t) => {
-              const cached = cachedCounts[t.id] ?? 0;
-              const pct = Math.min(100, Math.round((cached / 1189) * 100));
-              const isThisDownloading = activeDownloadId === t.id && dlProgress?.status === "downloading";
-              const isDone = pct === 100 || dlProgress?.status === "done" && activeDownloadId === t.id;
-
-              return (
-                <div key={t.id} className="card card-surface">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-semibold">{t.fullName}</p>
-                      <p className="text-[12px] text-muted">{t.name} · {cached}/1,189 chapters cached</p>
-                    </div>
-                    {isDone ? (
-                      <span className="flex items-center gap-1 text-[12px] font-semibold text-emerald-500">
-                        <CheckCircle2 size={14} /> Saved
-                      </span>
-                    ) : isThisDownloading ? (
-                      <button
-                        onClick={cancelDownload}
-                        className="btn-secondary !py-1.5 !px-3 text-xs"
-                      >
-                        Cancel
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => startDownload(t.id)}
-                        disabled={!!dlAbort}
-                        className="btn-primary !py-1.5 !px-3 text-xs disabled:opacity-30"
-                      >
-                        <Download size={13} />
-                        {cached > 0 && cached < 1189 ? "Resume" : "Download"}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Progress bar */}
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface">
-                    <div
-                      className="h-full rounded-full bg-gold-500 transition-all duration-500"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-
-                  {/* Live progress text */}
-                  {isThisDownloading && dlProgress && (
-                    <p className="mt-1 animate-pulse text-[11px] text-muted">
-                      {dlProgress.currentBook
-                        ? `${dlProgress.currentBook}… ${dlProgress.done}/${dlProgress.total} chapters`
-                        : `${dlProgress.done}/${dlProgress.total} chapters`}
-                    </p>
-                  )}
-                  {dlProgress?.status === "error" && activeDownloadId === t.id && (
-                    <p className="mt-1 text-[11px] text-red-400">{dlProgress.error ?? "Download failed — check your connection."}</p>
-                  )}
-                  {dlProgress?.status === "done" && activeDownloadId === t.id && (
-                    <p className="mt-1 text-[11px] text-emerald-500">✓ Download complete!</p>
-                  )}
-                </div>
-              );
-            })}
-
-            {!isOnline && (
-              <p className="text-center text-[12px] text-amber-500">
-                You need internet to download Bibles from the API. If Bible JSON files are bundled with the app, they can be downloaded offline.
-              </p>
-            )}
-
-            {/* Online-only translations */}
-            <div>
-              <p className="mb-2 text-2xs font-bold uppercase tracking-caps text-gold-500">
-                Online Only (via BibleGateway)
-              </p>
-              {ONLINE_TRANSLATIONS.map((t) => (
-                <div key={t.id} className="card card-surface mb-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-semibold">{t.fullName}</p>
-                      <p className="text-[12px] text-muted">{t.name} · Copyrighted · Online lookup</p>
-                    </div>
-                    <a
-                      href={bibleGatewayUrl(t.fullName, t.gatewayId)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn-secondary !py-1.5 !px-3 text-xs"
-                    >
-                      Open ↗
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── SEARCH VIEW ────────────────────────────────── */}
-        {view === "search" && (
-          <div className="mx-auto w-full max-w-2xl flex flex-col gap-4 px-5 pt-4 md:px-8 md:pt-6">
-            <div className="relative">
-              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") handleSearch(); }}
-                placeholder={translation === "xho" ? "e.g. Yohane 3:16 or uThixo" : "e.g. John 3:16, Romans 8 or a word"}
-                className="input pl-10 pr-4"
-                autoFocus
-              />
-            </div>
-            <button onClick={handleSearch} className="btn-primary text-sm">
-              <Search size={15} /> Search
+    <div className="pb-4">
+      <header className="sticky top-0 z-30 border-b border-theme bg-base px-5 pb-2" style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 1.5rem)" }}>
+        <div className="mx-auto flex w-full max-w-4xl items-center gap-1 md:px-3">
+          {back ? (
+            <button onClick={() => setView(back)} className="-ml-1 mr-auto flex min-h-11 items-center gap-1 text-sm font-medium text-gold-accessible">
+              <ChevronLeft size={18} /> {view === "reading" && book ? bookName(book.name) : "Books"}
             </button>
-            {searching && (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 size={24} className="animate-spin text-gold-500" />
-              </div>
-            )}
-            {searchResults && searchResults.verses.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <p className="text-xs font-semibold uppercase tracking-caps text-muted">
-                  {searchResults.reference} ({translation.toUpperCase()})
-                </p>
-                {searchResults.verses.map((v, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      const book = resolveBook(v.book);
-                      if (book) {
-                        setSelectedBook(book);
-                        setSelectedChapter(v.chapter);
-                        setHighlightVerse(v.verse);
-                        setView("reading");
-                      }
-                    }}
-                    className="card card-surface card-interactive text-left"
-                  >
-                    <p className="font-scripture text-[14px] leading-[1.8] text-secondary">
-                      <sup className="mr-1 text-[10px] font-bold text-gold-500/60">{v.verse}</sup>
-                      {v.text}
-                    </p>
-                    <p className="mt-1 text-[11px] text-muted">{getBookDisplayName(resolveBook(v.book)?.name ?? v.book, translation)} {v.chapter}:{v.verse}</p>
+          ) : (
+            <h1 className="mr-auto font-display text-2xl font-bold">Bible</h1>
+          )}
+          <button onClick={nextTranslation} className="min-h-11 px-3 text-sm font-semibold text-gold-accessible" aria-label={`Translation: ${translation.toUpperCase()}. Switch`}>
+            {translation.toUpperCase()}
+          </button>
+          <button onClick={() => setView("download")} className="icon-btn text-muted" aria-label="Offline Bibles"><Download size={18} /></button>
+          <button onClick={() => setView(view === "search" ? "books" : "search")} className="icon-btn text-muted" aria-label={view === "search" ? "Close search" : "Search"}>
+            {view === "search" ? <X size={18} /> : <Search size={18} />}
+          </button>
+        </div>
+      </header>
+
+      {view === "books" && (
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-5 pt-5 md:px-8">
+          {([["OT", OT_BOOKS], ["NT", NT_BOOKS]] as const).map(([testament, books]) => (
+            <section key={testament}>
+              <h2 className="section-label">{getTestamentLabel(testament, translation)}</h2>
+              <div className="grid grid-cols-2 gap-x-6 sm:grid-cols-3 md:grid-cols-4">
+                {books.map((b) => (
+                  <button key={b.name} onClick={() => { setBook(b); setView("chapters"); }} className="flex min-h-11 items-center justify-between gap-2 border-b border-theme text-left text-[15px] text-primary active:text-gold-500">
+                    <span className="truncate">{bookName(b.name)}</span>
+                    <span className="text-xs tabular-nums text-muted">{b.chapters}</span>
                   </button>
                 ))}
               </div>
-            )}
-            {searchResults && searchResults.verses.length === 0 && (
-              <p className="py-12 text-center text-sm text-muted">No results found.</p>
-            )}
-            {searchError && (
-              <div className="flex flex-col items-center gap-2 py-8 text-center">
-                <p className="text-sm text-muted">{searchError}</p>
-                {translation === "xho" && (
-                  <button onClick={() => setView("download")} className="btn-secondary text-xs"><Download size={13} /> Download Xhosa</button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+            </section>
+          ))}
+        </div>
+      )}
 
-        {/* ── BOOK SELECT ────────────────────────────────── */}
-        {view === "bookSelect" && (
-          <div className="mx-auto w-full max-w-4xl flex flex-col gap-5 px-5 pt-4 md:px-8 md:pt-6">
-            <BookGrid
-              label={getTestamentLabel("OT", translation)}
-              books={OT_BOOKS}
-              translation={translation}
-              onSelect={(b) => { setSelectedBook(b); setView("chapterSelect"); }}
-            />
-            <BookGrid
-              label={getTestamentLabel("NT", translation)}
-              books={NT_BOOKS}
-              translation={translation}
-              onSelect={(b) => { setSelectedBook(b); setView("chapterSelect"); }}
-            />
+      {view === "chapters" && book && (
+        <div className="mx-auto w-full max-w-4xl px-5 pt-5 md:px-8">
+          <h2 className="font-display text-xl font-bold">{bookName(book.name)}</h2>
+          <p className="mb-4 text-sm text-muted">{book.chapters} {getChaptersLabel(translation)}</p>
+          <div className="grid grid-cols-6 gap-2 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12">
+            {Array.from({ length: book.chapters }, (_, i) => i + 1).map((c) => (
+              <button key={c} onClick={() => read(book, c)} className="flex h-11 items-center justify-center rounded-lg bg-surface text-sm font-semibold tabular-nums text-secondary active:bg-gold-500/20">{c}</button>
+            ))}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* ── CHAPTER SELECT ─────────────────────────────── */}
-        {view === "chapterSelect" && selectedBook && (
-          <div className="mx-auto w-full max-w-4xl flex flex-col gap-4 px-5 pt-4 md:px-8 md:pt-6">
-            <div className="flex items-center gap-3">
-              <BookMarked size={18} className="text-gold-500" />
-              <div>
-                <h2 className="font-display text-lg font-bold">
-                  {getBookDisplayName(selectedBook.name, translation)}
-                </h2>
-                <p className="text-[12px] text-muted">
-                  {selectedBook.chapters} {getChaptersLabel(translation)} · {getTestamentLabel(selectedBook.testament, translation)}
-                </p>
-              </div>
+      {view === "reading" && book && (
+        <article className="mx-auto w-full max-w-2xl px-5 pt-3">
+          <div className="mb-2 flex items-center justify-between">
+            <button onClick={() => read(book, chapter - 1)} disabled={chapter <= 1} className="icon-btn text-gold-accessible disabled:opacity-20" aria-label="Previous chapter"><ChevronLeft size={20} /></button>
+            <button onClick={() => setView("chapters")} className="flex min-h-11 items-center gap-1.5 px-3 font-display text-lg font-bold text-primary">
+              {bookName(book.name)} {chapter} <ChevronDown size={14} className="text-muted" />
+            </button>
+            <button onClick={() => read(book, chapter + 1)} disabled={chapter >= book.chapters} className="icon-btn text-gold-accessible disabled:opacity-20" aria-label="Next chapter"><ChevronRight size={20} /></button>
+          </div>
+
+          {error ? (
+            <div className="flex flex-col items-center gap-4 py-16 text-center">
+              <p className="max-w-[300px] text-sm text-secondary">{error}</p>
+              <button onClick={() => setAttempt((n) => n + 1)} className="btn-secondary">Try again</button>
             </div>
-            <div className="grid grid-cols-6 gap-2 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12">
-              {Array.from({ length: selectedBook.chapters }, (_, i) => i + 1).map((ch) => (
+          ) : !passage ? (
+            <Loader2 size={24} className="mx-auto my-16 animate-spin text-gold-500" aria-label="Loading" />
+          ) : (
+            <>
+              {passage.verses.map((v) => (
                 <button
-                  key={ch}
-                  onClick={() => { setSelectedChapter(ch); setHighlightVerse(null); setView("reading"); }}
-                  className="flex h-11 items-center justify-center rounded-xl bg-surface text-sm font-semibold text-secondary transition-all active:scale-[0.93] hover:bg-gold-500/10"
+                  key={v.verse}
+                  id={`verse-${v.verse}`}
+                  onClick={() => setPopupRef(`${book.name} ${chapter}:${v.verse}`)}
+                  className={cn("reading-content -mx-2 block w-[calc(100%+1rem)] scroll-my-24 rounded-lg px-2 py-1 text-left text-primary active:bg-gold-500/10", verse === v.verse && "bg-gold-500/15")}
                 >
-                  {ch}
+                  <sup className="mr-1.5 text-[11px] font-semibold text-gold-accessible">{v.verse}</sup>{v.text}
                 </button>
               ))}
-            </div>
+              {chapter < book.chapters && (
+                <button onClick={() => { read(book, chapter + 1); document.querySelector("main")?.scrollTo(0, 0); }} className="btn-secondary mt-6 w-full">
+                  {bookName(book.name)} {chapter + 1} <ChevronRight size={16} />
+                </button>
+              )}
+            </>
+          )}
+        </article>
+      )}
+
+      {view === "search" && (
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-5 pt-5">
+          <form onSubmit={(e) => { e.preventDefault(); void search(); }} className="flex gap-2">
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={translation === "xho" ? "Yohane 3:16, uThixo" : translation === "afr" ? "Johannes 3:16, genade" : "John 3:16, grace"}
+              aria-label="Passage or words"
+              className="input min-w-0 flex-1"
+              autoFocus
+            />
+            <button className="btn-primary !px-4" aria-label="Search the Bible"><Search size={18} /></button>
+          </form>
+          {searching && <Loader2 size={24} className="mx-auto my-12 animate-spin text-gold-500" aria-label="Searching" />}
+          {searchError && <p className="py-8 text-center text-sm text-secondary">{searchError}</p>}
+          {results && (
+            <p className="text-sm text-muted" role="status">
+              {results.total === 0 ? "No verses" : results.total === 1 ? "1 verse" : `${results.total.toLocaleString("en-ZA")} verses`} with “{results.query}”
+              {results.total > results.verses.length && `, showing the first ${results.verses.length}`}
+            </p>
+          )}
+          <div>
+            {results?.verses.map((v) => <Hit key={`${v.book}${v.chapter}:${v.verse}`} verse={v} label={bookName(v.book)} onOpen={() => openReference(`${v.book} ${v.chapter}:${v.verse}`)} />)}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* ── READING VIEW ───────────────────────────────── */}
-        {view === "reading" && selectedBook && (
-          <div className="mx-auto w-full max-w-4xl flex flex-col gap-4 px-5 pt-4 md:px-8 md:pt-6">
-            {/* Chapter navigation header */}
-            <div className="mx-auto w-full max-w-2xl flex items-center justify-between">
-              <button
-                onClick={() => goChapter(-1)}
-                disabled={!canPrev}
-                className={cn("rounded-lg p-2.5 active:opacity-70", !canPrev && "pointer-events-none opacity-20")}
-                aria-label="Previous chapter"
-              >
-                <ChevronLeft size={20} className="text-gold-500" />
-              </button>
-              <button
-                onClick={() => setView("chapterSelect")}
-                className="flex items-center gap-1.5 rounded-xl bg-surface px-4 py-2.5 active:opacity-70"
-              >
-                <span className="font-display text-sm font-bold text-primary">{getBookDisplayName(selectedBook.name, translation)} {selectedChapter}</span>
-                <ChevronDown size={14} className="text-muted" />
-              </button>
-              <button
-                onClick={() => goChapter(1)}
-                disabled={!canNext}
-                className={cn("rounded-lg p-2.5 active:opacity-70", !canNext && "pointer-events-none opacity-20")}
-                aria-label="Next chapter"
-              >
-                <ChevronRight size={20} className="text-gold-500" />
-              </button>
-            </div>
-
-            {loading && (
-              <div className="flex flex-col items-center gap-3 py-16">
-                <Loader2 size={28} className="animate-spin text-gold-500" />
-                <p className="text-sm text-muted">Loading chapter…</p>
-              </div>
-            )}
-
-            {error && (
-              <div className="flex flex-col items-center gap-3 py-16 text-center">
-                <WifiOff size={28} className="opacity-30 text-muted" />
-                <p className="text-sm text-secondary">Could not load chapter</p>
-                <p className="max-w-[280px] whitespace-pre-line text-xs text-muted">{error}</p>
-                {translation === "xho" && /downloaded/i.test(error) ? (
-                  <div className="flex flex-col items-center gap-2">
-                    <p className="text-xs text-amber-500">The Xhosa Bible needs to be downloaded first.</p>
-                    <button onClick={() => setView("download")} className="btn-secondary text-xs"><Download size={13} /> Download now</button>
-                  </div>
-                ) : !isOnline ? (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs text-amber-500">You're offline. Download this translation first.</p>
-                    <button onClick={() => setView("download")} className="btn-secondary text-xs"><Download size={13} /> Go to Download</button>
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            {chapterData && !loading && (
-              <>
-                <div className="mx-auto w-full max-w-2xl flex flex-col gap-0 pb-4">
-                  {chapterData.verses.map((v, i) => (
-                    <button
-                      key={`${v.chapter}-${v.verse}-${i}`}
-                      onClick={() => handleVerseTap(v)}
-                      id={`verse-${v.verse}`}
-                      className={cn(
-                        "-mx-2 rounded-lg px-2 py-1 text-left transition-all active:bg-gold-500/10",
-                        highlightVerse === v.verse && "bg-gold-500/10 ring-1 ring-gold-500/20",
-                      )}
-                    >
-                      <p className="reading-content font-scripture text-secondary" style={{ lineHeight: "var(--app-line-height)" }}>
-                        <sup className={cn(
-                          "mr-1.5 text-[10px] font-bold",
-                          highlightVerse === v.verse ? "text-gold-500" : "text-gold-500/50",
-                        )}>
-                          {v.verse}
-                        </sup>
-                        {v.text}
-                      </p>
-                    </button>
-                  ))}
-                  {chapterData.verses.length === 0 && (
-                    <p className="py-12 text-center text-sm italic text-muted">No verses available.</p>
-                  )}
-                </div>
-
-                {/* Chapter prev/next at bottom */}
-                <div className="mx-auto w-full max-w-2xl flex gap-3">
-                  {canPrev && (
-                    <button onClick={() => goChapter(-1)} className="btn-secondary flex-1 text-sm">
-                      <ChevronLeft size={16} /> Ch. {selectedChapter - 1}
-                    </button>
-                  )}
-                  {canNext && (
-                    <button onClick={() => goChapter(1)} className="btn-primary flex-1 text-sm">
-                      Ch. {selectedChapter + 1} <ChevronRight size={16} />
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+      {view === "download" && (
+        <div className="mx-auto w-full max-w-2xl px-5 pt-5">
+          <h2 className="font-display text-xl font-bold">Offline Bibles</h2>
+          <p className="mb-3 mt-1 text-sm text-muted">Books you open are saved as you read. Download a whole Bible to read and search it anywhere.</p>
+          <BibleDownloads />
+        </div>
+      )}
 
       <BiblePopup reference={popupRef} initialTranslation={translation} onClose={() => setPopupRef(null)} />
-    </>
+    </div>
   );
 }
 
-/* ── Book grid sub-component ──────────────────────────── */
-
-function BookGrid({
-  label,
-  books,
-  onSelect,
-  translation,
-}: {
-  label: string;
-  books: BibleBook[];
-  onSelect: (b: BibleBook) => void;
-  translation: string;
-}) {
+function Hit({ verse, label, onOpen }: { verse: Verse; label: string; onOpen: () => void }) {
   return (
-    <section>
-      <h2 className="mb-3 text-xs font-bold uppercase tracking-caps text-gold-500">{label}</h2>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-        {books.map((book, i) => (
-          <button
-            key={book.name}
-            onClick={() => onSelect(book)}
-            className="card card-surface card-interactive animate-fade-in py-3 text-center"
-            style={{ animationDelay: `${Math.min(i, 12) * 25}ms` }}
-          >
-            <p className="text-[13px] font-semibold leading-snug">
-              {getBookDisplayName(book.name, translation)}
-            </p>
-            <p className="mt-0.5 text-2xs text-muted">{book.chapters} ch.</p>
-          </button>
-        ))}
-      </div>
-    </section>
+    <button onClick={onOpen} className="block w-full border-b border-theme py-3 text-left active:bg-surface">
+      <p className="text-xs font-semibold text-gold-accessible">{label} {verse.chapter}:{verse.verse}</p>
+      <p className="mt-1 font-scripture text-[15px] leading-relaxed text-secondary">{verse.text}</p>
+    </button>
   );
 }

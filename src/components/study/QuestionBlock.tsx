@@ -1,11 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import {
-  MessageSquare,
-  ChevronDown,
-  ChevronUp,
-  Check,
-  Pencil,
-} from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { useReadingStyle } from "@/hooks/useReadingStyle";
 import { cn } from "@/lib/utils";
@@ -20,8 +14,7 @@ interface Props {
   studyId: number;
   studyTitle: string;
   studyIntro: string;
-  index?: number;
-  onScriptureTap?: (ref: string) => void;
+  onScriptureTap: (ref: string) => void;
 }
 
 export function QuestionBlock({
@@ -29,7 +22,6 @@ export function QuestionBlock({
   studyId,
   studyTitle,
   studyIntro,
-  index = 0,
   onScriptureTap,
 }: Props) {
   const saved =
@@ -62,7 +54,6 @@ export function QuestionBlock({
     [answerQuestion, studyId, question.number, saved],
   );
 
-  // Cleanup all timers on unmount
   useEffect(() => () => { clearTimeout(timerRef.current); clearTimeout(idleTimerRef.current); }, []);
 
   const handleChange = (val: string) => {
@@ -83,130 +74,69 @@ export function QuestionBlock({
 
   const readingStyle = useReadingStyle();
 
-  const hasAnswer = !!saved;
-
   return (
-    <div
-      className="animate-slide-up"
-      style={{ animationDelay: `${Math.min(index, 10) * 50}ms` }}
-    >
-      <div className={cn("rounded-2xl border border-theme border-l-[3px] border-l-gold-500 bg-surface px-4 py-4", hasAnswer && "ring-1 ring-gold-500/15")}>
-        <div className="flex gap-3">
-          {/* Badge */}
-          <div className="flex flex-col items-center gap-1.5 pt-0.5">
-            <span className={cn("q-badge", hasAnswer && "!bg-gold-500/20")}>
-              {question.number}
-            </span>
-            {hasAnswer && <Check size={11} className="text-gold-500/60" />}
-          </div>
+    <section className="border-t border-theme pt-6">
+      <div className="flex gap-3">
+        <span className="w-6 shrink-0 text-right font-display text-lg font-bold leading-[1.7] text-gold-500">{question.number}</span>
+        <div className="min-w-0 flex-1">
+          <HighlightableText
+            text={question.text}
+            studyId={studyId}
+            context={{ type: "question", questionNumber: question.number }}
+            className="font-medium text-primary"
+            style={readingStyle}
+          />
+          <ScriptureLink reference={question.scripture.raw} onTap={onScriptureTap} />
 
-          <div className="min-w-0 flex-1">
-            {/* Question text — highlightable */}
-            <HighlightableText
-              text={question.text}
-              studyId={studyId}
-              context={{ type: "question", questionNumber: question.number }}
-              className="font-medium" style={readingStyle}
-            />
+          {!!question.subParts?.length && (
+            <ol className="mt-2 list-[lower-alpha] space-y-1.5 pl-6 text-secondary marker:text-gold-500" style={readingStyle}>
+              {question.subParts.map((part, i) => <li key={i}>{part}</li>)}
+            </ol>
+          )}
 
-            {/* Scripture ref */}
-            <div className="mt-1.5">
-              <ScriptureLink
-                reference={question.scripture.raw}
-                onTap={onScriptureTap ?? (() => {})}
-              />
-            </div>
-
-            {/* Sub-parts */}
-            {question.subParts && question.subParts.length > 0 && (
-              <ul className="mt-3 space-y-2 pl-0.5" style={readingStyle}>
-                {question.subParts.map((part, i) => (
-                  <li key={i} className="flex gap-2 text-secondary">
-                    <span className="shrink-0 font-bold text-gold-500/40">
-                      {String.fromCharCode(97 + i)}.
-                    </span>
-                    <span className="leading-relaxed">{part}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {/* Collapsible note — also highlightable */}
-            {question.note && (
-              <div className="mt-3">
-                <button
-                  onClick={() => setNoteOpen(!noteOpen)}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-md px-3 py-2 -ml-3",
-                    "text-[12px] font-semibold transition-all active:scale-[0.97]",
-                    noteOpen ? "bg-gold-500/10 text-gold-500" : "text-gold-500/60 hover:bg-gold-500/5",
+          {question.note && (
+            <>
+              <button onClick={() => setNoteOpen(!noteOpen)} aria-expanded={noteOpen} className="flex min-h-11 items-center gap-1 text-sm font-medium text-muted">
+                Study note <ChevronDown size={14} className={cn("transition-transform", noteOpen && "rotate-180")} />
+              </button>
+              {noteOpen && (
+                <div className="note-block mb-2 text-secondary">
+                  <HighlightableText text={question.note.text} studyId={studyId} context={{ type: "note", questionNumber: question.number }} style={readingStyle} />
+                  {question.note.sourceQuote && (
+                    <blockquote className="mt-3">
+                      “{question.note.sourceQuote.text}”
+                      <cite>{question.note.sourceQuote.attribution}</cite>
+                    </blockquote>
                   )}
-                >
-                  <MessageSquare size={12} />
-                  {noteOpen ? "Hide note" : "Study note"}
-                  {noteOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                </button>
+                </div>
+              )}
+            </>
+          )}
 
-                {noteOpen && (
-                  <div className="note-block mt-2 animate-slide-up text-[13px] text-secondary">
-                    <HighlightableText
-                      text={question.note.text}
-                      studyId={studyId}
-                      context={{ type: "note", questionNumber: question.number }}
-                    />
-                    {question.note.sourceQuote && (
-                      <blockquote className="mt-3 font-scripture italic">
-                        "{question.note.sourceQuote.text}"
-                        <cite>— {question.note.sourceQuote.attribution}</cite>
-                      </blockquote>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+          <textarea
+            value={answer}
+            onChange={(e) => handleChange(e.target.value)}
+            onBlur={handleBlur}
+            placeholder="Your answer"
+            aria-label={`Answer to question ${question.number}`}
+            rows={3}
+            className="textarea mt-2"
+          />
+          <p className="h-4 text-right text-xs text-muted" role="status">
+            {saveState === "saving" && <Loader2 size={12} className="inline animate-spin" />}
+            {saveState === "saved" && "Saved"}
+          </p>
 
-            {/* Answer textarea */}
-            <div className="relative mt-3">
-              <textarea
-                value={answer}
-                onChange={(e) => handleChange(e.target.value)}
-                onBlur={handleBlur}
-                placeholder="Write down your thoughts…"
-                rows={2}
-                className={cn(
-                  "w-full resize-none bg-transparent",
-                  "border-b border-theme focus:border-gold-500/40",
-                  "text-primary placeholder:text-muted",
-                  "py-2 outline-none transition-colors",
-                  "font-[inherit] text-[15px] leading-relaxed min-h-[80px]",
-                  answer && "border-gold-500/15",
-                )}
-              />
-              <div className="absolute right-3 top-3">
-                {saveState === "saving" && (
-                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-gold-500/30 border-t-gold-500" />
-                )}
-                {saveState === "saved" && (
-                  <Check size={14} className="animate-scale-in text-gold-500" />
-                )}
-                {saveState === "idle" && answer && (
-                  <Pencil size={12} className="text-muted opacity-30" />
-                )}
-              </div>
-            </div>
-
-            {/* Ask AI */}
-            <AskAIButton
-              studyTitle={studyTitle}
-              studyIntro={studyIntro}
-              questionText={question.text}
-              scriptureRef={question.scripture.raw}
-              studyNote={question.note?.text}
-              userAnswer={answer}
-            />
-          </div>
+          <AskAIButton
+            studyTitle={studyTitle}
+            studyIntro={studyIntro}
+            questionText={question.text}
+            scriptureRef={question.scripture.raw}
+            studyNote={question.note?.text}
+            userAnswer={answer}
+          />
         </div>
       </div>
-    </div>
+    </section>
   );
 }

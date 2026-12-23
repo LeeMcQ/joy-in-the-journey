@@ -5,11 +5,7 @@ import { cn } from "@/lib/utils";
 import { feedbackHighlight } from "@/lib/audio";
 import type { HighlightColor, HighlightContext, UserHighlight } from "@/data/types";
 
-/* ================================================================== */
-/*  Colour config                                                     */
-/* ================================================================== */
-
-export const HIGHLIGHT_COLORS: {
+const HIGHLIGHT_COLORS: {
   id: HighlightColor;
   label: string;
   bg: string;
@@ -50,10 +46,6 @@ export function colorConfig(color: HighlightColor) {
   return HIGHLIGHT_COLORS.find((c) => c.id === color) ?? HIGHLIGHT_COLORS[0];
 }
 
-/* ================================================================== */
-/*  Props                                                             */
-/* ================================================================== */
-
 interface Props {
   /** The full text to render */
   text: string;
@@ -66,10 +58,6 @@ interface Props {
   /** Inline style (for dynamic font size/family) */
   style?: React.CSSProperties;
 }
-
-/* ================================================================== */
-/*  Component                                                         */
-/* ================================================================== */
 
 export function HighlightableText({
   text,
@@ -97,7 +85,6 @@ export function HighlightableText({
     (h) => JSON.stringify(h.context) === contextKey,
   );
 
-  /* ── Handle text selection ──────────────────────────── */
   const handleSelection = useCallback(() => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
@@ -122,7 +109,6 @@ export function HighlightableText({
 
   const selectionTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
-  /* ── Mouseup / touchend listener ────────────────────── */
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -140,7 +126,6 @@ export function HighlightableText({
     };
   }, [handleSelection]);
 
-  /* ── Close picker on outside tap (mouse + touch) ──── */
   useEffect(() => {
     if (!picker && !tappedHighlight) return;
     const handler = (e: Event) => {
@@ -157,7 +142,6 @@ export function HighlightableText({
     };
   }, [picker, tappedHighlight]);
 
-  /* ── Pick a colour ──────────────────────────────────── */
   const handlePickColor = (color: HighlightColor) => {
     if (!picker) return;
     addHighlight(studyId, picker.text, color, context);
@@ -166,14 +150,12 @@ export function HighlightableText({
     window.getSelection()?.removeAllRanges();
   };
 
-  /* ── Delete a highlight ─────────────────────────────── */
   const handleDeleteHighlight = () => {
     if (!tappedHighlight) return;
     removeHighlight(studyId, tappedHighlight.id);
     setTappedHighlight(null);
   };
 
-  /* ── Render text with highlights applied ────────────── */
   const renderedNodes = renderWithHighlights(text, myHighlights, (hl) => {
     setTappedHighlight(hl);
     setPicker(null);
@@ -181,12 +163,12 @@ export function HighlightableText({
 
   return (
     <div ref={containerRef} className={cn("relative select-text", className)}>
-      <p className="whitespace-pre-line leading-[1.85]" style={style}>{renderedNodes}</p>
+      <p className="whitespace-pre-line" style={style}>{renderedNodes}</p>
 
       {/* ── Colour picker popup ───────────────────────── */}
       {picker && (
         <div
-          className="absolute z-50 animate-scale-in"
+          className="absolute z-50"
           style={{
             left: `clamp(4px, ${picker.x - 72}px, calc(100% - 196px))`,
             top: Math.max(0, picker.y - 44),
@@ -207,7 +189,7 @@ export function HighlightableText({
             ))}
             <button
               onClick={() => { setPicker(null); window.getSelection()?.removeAllRanges(); }}
-              className="ml-1 rounded-full p-1 text-white/30 hover:text-white/60"
+              className="ml-1 rounded-full p-1 text-white/70" aria-label="Close"
             >
               <X size={13} />
             </button>
@@ -219,7 +201,7 @@ export function HighlightableText({
 
       {/* ── Highlight action popup (delete) ───────────── */}
       {tappedHighlight && (
-        <div className="absolute left-1/2 top-0 z-50 -translate-x-1/2 -translate-y-12 animate-scale-in">
+        <div className="absolute left-1/2 top-0 z-50 -translate-x-1/2 -translate-y-12">
           <div className="flex items-center gap-2 rounded-xl bg-navy-800 px-3 py-2 shadow-lg ring-1 ring-white/10">
             <span className={cn("h-3 w-3 rounded-full", colorConfig(tappedHighlight.color).bgStrong)} />
             <span className="max-w-[160px] truncate text-xs text-white/70">
@@ -233,7 +215,7 @@ export function HighlightableText({
             </button>
             <button
               onClick={() => setTappedHighlight(null)}
-              className="rounded-md p-1 text-white/30 hover:text-white/60"
+              className="rounded-md p-1 text-white/70" aria-label="Close"
             >
               <X size={13} />
             </button>
@@ -243,10 +225,6 @@ export function HighlightableText({
     </div>
   );
 }
-
-/* ================================================================== */
-/*  Highlight rendering — merge highlight ranges over text            */
-/* ================================================================== */
 
 function renderWithHighlights(
   text: string,
@@ -299,7 +277,7 @@ function renderWithHighlights(
           onTapHighlight(region.highlight);
         }}
         className={cn(
-          "cursor-pointer rounded-sm px-0.5 -mx-0.5 transition-all",
+          "cursor-pointer rounded-sm px-0.5 -mx-0.5 ",
           cfg.bg,
           "hover:ring-1",
           cfg.ring,

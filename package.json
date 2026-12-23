@@ -3,12 +3,11 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "The Joy in the Journey — Interactive Bible Study PWA",
+  "description": "The Joy in the Journey \u2014 Interactive Bible Study PWA",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "download-bibles": "node scripts/download-bibles.js"
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "lucide-react": "^0.454.0",
@@ -18,6 +17,10 @@
     "zustand": "^5.0.1"
   },
   "devDependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/lora": "^5.3.1",
+    "@fontsource-variable/playfair-display": "^5.3.1",
+    "@fontsource-variable/source-code-pro": "^5.3.2",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

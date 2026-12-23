@@ -37,7 +37,7 @@ export function MarkdownBlock({ text }: { text: string }) {
   );
 }
 
-export function inlineFmt(text: string): React.ReactNode {
+function inlineFmt(text: string): React.ReactNode {
   return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**"))
       return (

@@ -3,7 +3,7 @@
 // ============================================================
 
 /** A single Bible verse or verse range reference */
-export interface VerseReference {
+interface VerseReference {
   book: string;
   chapter: number;
   verseStart: number;
@@ -11,19 +11,19 @@ export interface VerseReference {
 }
 
 /** Parsed scripture citation (may contain multiple references) */
-export interface ScriptureRef {
+interface ScriptureRef {
   raw: string; // e.g. "John 16:13; 1 Cor. 2:14"
   refs: VerseReference[];
 }
 
 /** A highlighted or emphasised phrase within study content */
-export interface Highlight {
+interface Highlight {
   text: string;
   style: "bold" | "underline" | "italic" | "allCaps";
 }
 
 /** A note/commentary block that follows a question */
-export interface Note {
+interface Note {
   text: string;
   highlights?: Highlight[];
   sourceQuote?: {
@@ -61,7 +61,7 @@ export interface ContentSection {
 }
 
 /** Position metadata for rendering order */
-export type StudyElement =
+type StudyElement =
   | { kind: "question"; data: Question }
   | { kind: "section"; data: ContentSection };
 
@@ -141,12 +141,4 @@ export interface StudyPlan {
   reminderEnabled: boolean;
   /** Reminder time in 24h format "HH:MM" */
   reminderTime: string;
-}
-
-/** Complete app state */
-export interface AppState {
-  studies: Study[];
-  progress: Record<number, StudyProgress>;
-  settings: AppSettings;
-  studyPlan: StudyPlan;
 }

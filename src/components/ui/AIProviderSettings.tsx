@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { showToast } from "@/components/ui/Toast";
 import { useAIProvider } from "@/hooks/useAIProvider";
 import { testServer } from "@/lib/aiProvider";
-import { useTheme } from "@/components/ui/ThemeProvider";
+import { useTheme } from "@/components/ui/ThemeSync";
 import {
   PROVIDERS,
   PROVIDER_ORDER,
@@ -47,11 +47,7 @@ function Hint({ parts }: { parts: HintPart[] }) {
   );
 }
 
-/**
- * AI provider picker — bring your own key.
- * Cards for the Joy in the Journey server + each provider; the key is saved
- * only in this device's localStorage and sent straight to the provider.
- */
+/** Choose the shared server or a provider with your own key. */
 export function AIProviderSettings() {
   const { active } = useAIProvider();
   const { isDark } = useTheme();
@@ -171,12 +167,10 @@ export function AIProviderSettings() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[12px] leading-relaxed text-muted">
-        Choose which AI answers <span className="font-semibold text-secondary">Ask AI</span>. Bring your own key:
-        paste it once and your questions go straight from this device to the provider.
+      <p className="text-xs leading-relaxed text-muted">
+        Choose which AI answers your questions. With your own key, questions go straight from this device to the provider.
       </p>
 
-      {/* Provider cards — 2 columns, 1 column on very narrow phones */}
       <div role="radiogroup" aria-label="AI provider" className="grid grid-cols-2 gap-2 max-[359px]:grid-cols-1">
         <ProviderCard
           id="server"
@@ -207,7 +201,6 @@ export function AIProviderSettings() {
         })}
       </div>
 
-      {/* Detail panel for the selected card */}
       <div className="flex flex-col gap-3 rounded-xl border border-theme bg-elevated p-3">
         {spec ? (
           <>
@@ -215,12 +208,12 @@ export function AIProviderSettings() {
               <p className="text-sm font-semibold text-primary">{spec.label}</p>
               <p className="font-mono text-[11px] text-muted">{spec.model}</p>
             </div>
-            <p className="text-[12px] leading-relaxed text-muted">
+            <p className="text-xs leading-relaxed text-muted">
               <Hint parts={spec.hint} />
             </p>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-2xs font-bold uppercase tracking-caps text-muted">API key</span>
+              <span className="text-xs font-semibold text-muted">API key</span>
               <div className="flex items-stretch gap-2">
                 <input
                   type={showKey ? "text" : "password"}
@@ -269,9 +262,8 @@ export function AIProviderSettings() {
               <Server size={15} className="text-gold-500" />
               <p className="text-sm font-semibold text-primary">{SERVER_OPTION.name}</p>
             </div>
-            <p className="text-[12px] leading-relaxed text-muted">
-              Uses the shared Joy in the Journey AI server — no key needed. If it is busy or unavailable, pick
-              Gemini (free) or another provider above and paste your own key.
+            <p className="text-xs leading-relaxed text-muted">
+              Shared by everyone and needs no key. If it is busy, choose another provider above and use your own key.
             </p>
             <button type="button" onClick={test} disabled={testing} className="btn-secondary min-h-11 w-full disabled:opacity-50">
               {testing ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />} Test server
@@ -283,7 +275,7 @@ export function AIProviderSettings() {
           {status && (
             <p
               className={cn(
-                "rounded-lg px-3 py-2 text-[12px] leading-relaxed",
+                "rounded-lg px-3 py-2 text-xs leading-relaxed",
                 status.kind === "ok" && cn("bg-emerald-500/10", isDark ? "text-emerald-400" : "text-emerald-700"),
                 status.kind === "error" && "bg-red-500/10 text-red-500",
                 status.kind === "info" && "bg-gold-500/10 text-gold-accessible",
@@ -295,11 +287,10 @@ export function AIProviderSettings() {
         </div>
       </div>
 
-      <p className="flex gap-2 text-[11px] leading-relaxed text-muted">
+      <p className="flex gap-2 text-xs leading-relaxed text-muted">
         <Lock size={12} className="mt-0.5 shrink-0 text-gold-500" />
         <span>
-          Your key stays on this device only. It is saved in this browser’s storage and sent only to the provider you
-          choose — never to Joy in the Journey. Remove it any time.
+          Your key is saved in this browser and sent only to the provider you choose.
         </span>
       </p>
     </div>
@@ -335,8 +326,8 @@ function ProviderCard({
       aria-checked={selected}
       onClick={() => onSelect(id)}
       className={cn(
-        "relative flex min-h-[44px] flex-col items-start gap-1 rounded-xl border-2 p-3 text-left transition-all active:scale-[0.98]",
-        selected ? "border-gold-500 bg-gold-500/10" : "border-transparent bg-elevated",
+        "relative flex min-h-[44px] flex-col items-start gap-1 rounded-xl border-2 p-3 text-left active:opacity-80",
+        selected ? "border-gold-500" : "border-theme-strong",
       )}
     >
       <span className="flex w-full items-start justify-between gap-1">
@@ -345,11 +336,11 @@ function ProviderCard({
           <CheckCircle2 size={15} className="shrink-0 text-gold-500" aria-label="In use" />
         )}
       </span>
-      <span className="w-full truncate font-mono text-[10px] text-muted">{model}</span>
+      <span className="w-full truncate text-[11px] text-muted">{model}</span>
       <span className="mt-0.5 flex flex-wrap gap-1">
         <span
           className={cn(
-            "rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
+            "rounded-full px-1.5 py-0.5 text-[11px] font-semibold",
             badge.tone === "free"
               ? cn("bg-emerald-500/15", isDark ? "text-emerald-400" : "text-emerald-700")
               : "bg-gold-500/15 text-gold-accessible",
@@ -358,12 +349,12 @@ function ProviderCard({
           {badge.text}
         </span>
         {recommended && (
-          <span className="rounded-full bg-gold-500 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-navy-900">
+          <span className="rounded-full bg-gold-500 px-1.5 py-0.5 text-[11px] font-semibold text-navy-900">
             Recommended
           </span>
         )}
         {saved && (
-          <span className="rounded-full bg-surface px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-secondary">
+          <span className="rounded-full bg-surface px-1.5 py-0.5 text-[11px] font-semibold text-secondary">
             Key saved
           </span>
         )}
